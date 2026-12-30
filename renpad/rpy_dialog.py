@@ -1,0 +1,469 @@
+"""Окно импорта истории RenPad в сценарий Ren'Py (.rpy)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Optional
+
+from PyQt5.QtCore import QRectF, QSize, QStandardPaths, Qt, QTimer, pyqtSignal
+from PyQt5.QtGui import QColor, QFont, QFontDatabase, QPainter, QPen
+from PyQt5.QtWidgets import (
+    QDialog,
+    QFileDialog,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QPlainTextEdit,
+    QPushButton,
+    QSizePolicy,
+    QVBoxLayout,
+    QWidget,
+)
+
+from . import theme
+from .icons import draw_icon, svg_icon
+from .rpy_export import (
+    RpyExportError,
+    build_rpy,
+    export_stats,
+    validate_export,
+    write_rpy,
+)
+from .utils import plural_text
+from .widgets import VectorIcon
+
+
+def _mono_font() -> QFont:
+    available = set(QFontDatabase().families())
+    for family in ("Cascadia Mono", "Consolas", "DejaVu Sans Mono", "Liberation Mono", "Courier New"):
+        if family in available:
+            font = QFont(family)
+            font.setPixelSize(12)
+            font.setStyleHint(QFont.Monospace)
+            return font
+    font = QFont(theme.MONO_FAMILY)
+    font.setStyleHint(QFont.Monospace)
+    font.setPixelSize(12)
+    return font
+
+
+class VectorCheckBox(QWidget):
+    """Флажок с векторной галочкой: без растровых изображений в QSS."""
+
+    toggled = pyqtSignal(bool)
+
+    def __init__(self, text: str, checked: bool = True, parent: Optional[QWidget] = None):
+        super().__init__(parent)
+        self._text = text
+        self._checked = checked
+        self._hovered = False
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setFocusPolicy(Qt.TabFocus)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.setFixedHeight(28)
+        self.setMinimumWidth(self.fontMetrics().horizontalAdvance(text) + 40)
+        self.setAccessibleName(text)
+        self.setToolTip(text)
+
+    def isChecked(self) -> bool:  # noqa: N802
+        return self._checked
+
+    def setChecked(self, checked: bool) -> None:  # noqa: N802
+        checked = bool(checked)
+        if checked == self._checked:
+            return
+        self._checked = checked
+        self.update()
+        self.toggled.emit(checked)
+
+    def toggle(self) -> None:
+        self.setChecked(not self._checked)
+
+    def mouseReleaseEvent(self, event) -> None:  # noqa: N802
+        if event.button() == Qt.LeftButton and self.rect().contains(event.pos()):
+            self.setFocus(Qt.MouseFocusReason)
+            self.toggle()
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802
+        if event.key() in (Qt.Key_Space, Qt.Key_Select):
+            self.toggle()
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+    def enterEvent(self, event) -> None:  # noqa: N802
+        self._hovered = True
+        self.update()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event) -> None:  # noqa: N802
+        self._hovered = False
+        self.update()
+        super().leaveEvent(event)
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing, True)
+        box = QRectF(1, (self.height() - 20) / 2, 20, 20)
+        if self._checked:
+            painter.setPen(QPen(QColor(theme.PINE), 1.2))
+            painter.setBrush(QColor(theme.PINE))
+            painter.drawRoundedRect(box, 6, 6)
+            draw_icon(
+                painter,
+                "check",
+                QRectF(box.left() + 3.5, box.top() + 3.5, 13, 13),
+                "#FFFDF8",
+                stroke_width=2.2,
+            )
+        else:
+            border = QColor(theme.PINE if self._hovered or self.hasFocus() else "#BFB3A3")
+            painter.setPen(QPen(border, 1.4))
+            painter.setBrush(QColor(theme.SURFACE))
+            painter.drawRoundedRect(box, 6, 6)
+        if self.hasFocus():
+            painter.setPen(QPen(QColor(70, 120, 99, 120), 1.0, Qt.DotLine))
+            painter.setBrush(Qt.NoBrush)
+            painter.drawRoundedRect(box.adjusted(-2.5, -2.5, 2.5, 2.5), 8, 8)
+        painter.setFont(theme.make_font(13))
+        painter.setPen(QColor(theme.INK_SOFT))
+        painter.drawText(
+            QRectF(32, 0, max(0, self.width() - 34), self.height()),
+            int(Qt.AlignLeft | Qt.AlignVCenter),
+            self._text,
+        )
+        painter.end()
+
+
+class RpyExportDialog(QDialog):
+    """Предпросмотр и сохранение сценария Ren'Py."""
+
+    exported = pyqtSignal(str)
+    charactersRequested = pyqtSignal()
+
+    def __init__(self, store, parent: Optional[QWidget] = None):
+        super().__init__(parent)
+        self.store = store
+        self.exported_path: Optional[str] = None
+        self.characters_requested = False
+        self._issues: list[str] = []
+
+        self.setObjectName("rpyExportDialog")
+        self.setWindowTitle("Импорт в Ren’Py")
+        self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
+        self.setModal(True)
+        self.setFixedWidth(660)
+        self._build_ui()
+        self._refresh()
+
+    def _fit_height(self) -> None:
+        """Подобрать высоту окна под переносы текста в подсказках и ошибках.
+
+        QDialog для верхнеуровневой раскладки не всегда учитывает heightForWidth
+        у QLabel с переносом, из-за чего подсказка могла наезжать на предпросмотр.
+        """
+        layout = self.layout()
+        if layout is None:
+            return
+        width = self.width() or 660
+        height = layout.heightForWidth(width)
+        if height < 0:
+            height = layout.sizeHint().height()
+        target = max(360, int(height))
+        if self.minimumHeight() != target or self.maximumHeight() != target:
+            self.setFixedHeight(target)
+
+    def _schedule_fit_height(self) -> None:
+        self._fit_height()
+        QTimer.singleShot(0, self._fit_height)
+
+    # ------------------------------------------------------------------ интерфейс
+    def _build_ui(self) -> None:
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(28, 22, 28, 20)
+        layout.setSpacing(0)
+
+        caption = QLabel("ИМПОРТ В REN’PY")
+        caption.setObjectName("sectionCaption")
+        caption.setFont(theme.make_font(10, QFont.Bold, letter_spacing=1.1))
+        layout.addWidget(caption)
+        layout.addSpacing(4)
+        title = QLabel("Текст и ветки — в .rpy")
+        title.setObjectName("dialogTitle")
+        title.setFont(theme.make_font(28, QFont.Bold, serif=True))
+        title.setWordWrap(True)
+        layout.addWidget(title)
+        layout.addSpacing(4)
+        subtitle = QLabel(
+            "Будут перенесены только персонажи, реплики и выборы. Фоны, изображения "
+            "и звук в сценарий не добавляются."
+        )
+        subtitle.setObjectName("dialogSubtitle")
+        subtitle.setFont(theme.make_font(13))
+        subtitle.setWordWrap(True)
+        layout.addWidget(subtitle)
+        layout.addSpacing(13)
+
+        stats_panel = QFrame()
+        stats_panel.setObjectName("rpyStatsPanel")
+        stats_layout = QHBoxLayout(stats_panel)
+        stats_layout.setContentsMargins(14, 9, 14, 9)
+        stats_layout.setSpacing(7)
+        self.characters_stat = self._add_stat(stats_layout, "users", "0")
+        stats_layout.addStretch(1)
+        self.branches_stat = self._add_stat(stats_layout, "branch", "0")
+        stats_layout.addStretch(1)
+        self.messages_stat = self._add_stat(stats_layout, "message", "0")
+        layout.addWidget(stats_panel)
+        layout.addSpacing(10)
+
+        self.start_checkbox = VectorCheckBox(
+            "Добавить label start (для нового проекта)", True, self
+        )
+        self.start_checkbox.toggled.connect(self._on_option_changed)
+        layout.addWidget(self.start_checkbox)
+        layout.addSpacing(9)
+
+        preview_header = QHBoxLayout()
+        preview_header.setContentsMargins(0, 0, 0, 0)
+        preview_caption = QLabel("ПРЕДПРОСМОТР .RPY")
+        preview_caption.setObjectName("fieldLabel")
+        preview_caption.setFont(theme.make_font(10, QFont.Bold, letter_spacing=1.0))
+        preview_note = QLabel("персонажи · текст · ветки")
+        preview_note.setObjectName("fieldHint")
+        preview_note.setFont(theme.make_font(11))
+        preview_header.addWidget(preview_caption)
+        preview_header.addStretch(1)
+        preview_header.addWidget(preview_note)
+        layout.addLayout(preview_header)
+        layout.addSpacing(5)
+
+        self.preview = QPlainTextEdit()
+        self.preview.setObjectName("rpyPreview")
+        self.preview.setReadOnly(True)
+        self.preview.setLineWrapMode(QPlainTextEdit.NoWrap)
+        self.preview.setFont(_mono_font())
+        self.preview.setFixedHeight(218)
+        self.preview.setAccessibleName("Предпросмотр сценария Ren’Py")
+        self.preview.setToolTip("Полный текст будущего .rpy. Его можно выделить и скопировать.")
+        layout.addWidget(self.preview)
+        layout.addSpacing(8)
+
+        self.error_panel = QFrame()
+        self.error_panel.setObjectName("rpyErrorPanel")
+        error_layout = QVBoxLayout(self.error_panel)
+        error_layout.setContentsMargins(12, 9, 12, 9)
+        error_layout.setSpacing(7)
+        self.error_label = QLabel("")
+        self.error_label.setObjectName("errorLabel")
+        self.error_label.setFont(theme.make_font(12))
+        self.error_label.setWordWrap(True)
+        self.error_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        error_layout.addWidget(self.error_label)
+        self.fix_button = QPushButton("Исправить персонажей")
+        self.fix_button.setObjectName("secondaryButton")
+        self.fix_button.setIcon(svg_icon("users", theme.INK_SOFT, 15))
+        self.fix_button.setIconSize(QSize(15, 15))
+        self.fix_button.setCursor(Qt.PointingHandCursor)
+        self.fix_button.setAutoDefault(False)
+        self.fix_button.setMinimumHeight(34)
+        self.fix_button.clicked.connect(self._request_characters)
+        error_layout.addWidget(self.fix_button, 0, Qt.AlignLeft)
+        self.error_panel.hide()
+        layout.addWidget(self.error_panel)
+
+        self.success_panel = QFrame()
+        self.success_panel.setObjectName("rpySuccessPanel")
+        success_layout = QHBoxLayout(self.success_panel)
+        success_layout.setContentsMargins(12, 9, 12, 9)
+        success_layout.setSpacing(9)
+        success_layout.addWidget(VectorIcon("check-circle", theme.SUCCESS, 19), 0, Qt.AlignTop)
+        success_text = QVBoxLayout()
+        success_text.setSpacing(2)
+        self.success_label = QLabel("Сценарий сохранён")
+        self.success_label.setObjectName("rpySuccessText")
+        self.success_label.setFont(theme.make_font(12, QFont.DemiBold))
+        self.success_path = QLabel("")
+        self.success_path.setObjectName("rpySavedPath")
+        self.success_path.setFont(theme.make_font(11))
+        self.success_path.setWordWrap(True)
+        self.success_path.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        success_text.addWidget(self.success_label)
+        success_text.addWidget(self.success_path)
+        success_layout.addLayout(success_text, 1)
+        self.success_panel.hide()
+        layout.addWidget(self.success_panel)
+
+        self.io_error_label = QLabel("")
+        self.io_error_label.setObjectName("errorLabel")
+        self.io_error_label.setFont(theme.make_font(12))
+        self.io_error_label.setWordWrap(True)
+        self.io_error_label.hide()
+        layout.addWidget(self.io_error_label)
+
+        self.hint_label = QLabel("")
+        self.hint_label.setObjectName("rpyHint")
+        self.hint_label.setFont(theme.make_font(12))
+        self.hint_label.setWordWrap(True)
+        layout.addWidget(self.hint_label)
+        layout.addSpacing(12)
+
+        footer = QHBoxLayout()
+        footer.setSpacing(8)
+        footer.addStretch(1)
+        self.cancel_button = QPushButton("Отмена")
+        self.cancel_button.setObjectName("secondaryButton")
+        self.cancel_button.setCursor(Qt.PointingHandCursor)
+        self.cancel_button.setMinimumHeight(40)
+        self.cancel_button.setAutoDefault(False)
+        self.cancel_button.clicked.connect(self.reject)
+        footer.addWidget(self.cancel_button)
+        self.save_button = QPushButton("Сохранить .rpy…")
+        self.save_button.setObjectName("primaryButton")
+        self.save_button.setIcon(svg_icon("file-code", "#FFFDF8", 16))
+        self.save_button.setIconSize(QSize(16, 16))
+        self.save_button.setCursor(Qt.PointingHandCursor)
+        self.save_button.setMinimumHeight(40)
+        self.save_button.setDefault(True)
+        self.save_button.clicked.connect(self._choose_and_export)
+        footer.addWidget(self.save_button)
+        layout.addLayout(footer)
+
+    def _add_stat(self, layout: QHBoxLayout, icon_name: str, initial: str) -> QLabel:
+        layout.addWidget(VectorIcon(icon_name, theme.PINE, 16), 0, Qt.AlignVCenter)
+        label = QLabel(initial)
+        label.setObjectName("rpyStat")
+        label.setFont(theme.make_font(12, QFont.DemiBold))
+        layout.addWidget(label, 0, Qt.AlignVCenter)
+        return label
+
+    # ------------------------------------------------------------------ состояние
+    def _refresh(self) -> None:
+        stats = export_stats(self.store)
+        self.characters_stat.setText(
+            plural_text(stats.characters, "персонаж", "персонажа", "персонажей")
+        )
+        self.branches_stat.setText(
+            plural_text(stats.branches, "ветка", "ветки", "веток")
+        )
+        self.messages_stat.setText(
+            plural_text(stats.messages, "сообщение", "сообщения", "сообщений")
+        )
+        self._issues = validate_export(self.store)
+        self.io_error_label.hide()
+        if self._issues:
+            first_issue = f"• {self._issues[0]}"
+            remaining = len(self._issues) - 1
+            if remaining:
+                first_issue += (
+                    f"\n…и ещё {plural_text(remaining, 'проблема', 'проблемы', 'проблем')}. "
+                    "Полный список — в предпросмотре выше."
+                )
+            self.error_label.setText(
+                "Сценарий пока нельзя собрать. Исправьте роли персонажей — "
+                "это имена define в Ren’Py:\n" + first_issue
+            )
+            self.error_panel.show()
+            self.save_button.setEnabled(False)
+            preview_lines = [
+                "# Экспорт пока невозможен.",
+                "# Исправьте роли персонажей:",
+            ]
+            preview_lines.extend(f"# • {issue}" for issue in self._issues)
+            self.preview.setPlainText("\n".join(preview_lines) + "\n")
+        else:
+            self.error_panel.hide()
+            self.save_button.setEnabled(True)
+            try:
+                text = build_rpy(self.store, include_start=self.start_checkbox.isChecked())
+            except RpyExportError as exc:
+                text = "# Экспорт пока невозможен.\n" + "\n".join(
+                    f"# {line}" for line in str(exc).splitlines()
+                )
+                self.save_button.setEnabled(False)
+                self.error_label.setText(str(exc))
+                self.error_label.show()
+                self.error_panel.show()
+            self.preview.setPlainText(text)
+            self.preview.moveCursor(self.preview.textCursor().Start)
+
+        if self.start_checkbox.isChecked():
+            self.hint_label.setText(
+                "Файл можно положить в папку game/ нового проекта Ren’Py и запустить. "
+                "Метки получают префикс renpad_, чтобы не пересекаться с вашим сценарием."
+            )
+        else:
+            self.hint_label.setText(
+                "label start не добавляется. Чтобы запустить историю из существующего "
+                "проекта, вызовите jump renpad_root или call renpad_root."
+            )
+        self._schedule_fit_height()
+
+    def _reset_saved_state(self) -> None:
+        self.exported_path = None
+        self.success_panel.hide()
+        self.cancel_button.setText("Отмена")
+        self.save_button.setText("Сохранить .rpy…")
+
+    def _on_option_changed(self, checked: bool) -> None:
+        if self.exported_path is not None:
+            self._reset_saved_state()
+        self._refresh()
+
+    def _request_characters(self) -> None:
+        self.characters_requested = True
+        self.charactersRequested.emit()
+        self.reject()
+
+    def _default_export_path(self) -> Path:
+        documents = QStandardPaths.writableLocation(QStandardPaths.DocumentsLocation)
+        base = Path(documents) if documents else Path.home()
+        return base / "renpad_story.rpy"
+
+    def _choose_and_export(self) -> None:
+        if self._issues:
+            return
+        filename, _selected_filter = QFileDialog.getSaveFileName(
+            self,
+            "Сохранить сценарий Ren’Py",
+            str(self._default_export_path()),
+            "Сценарий Ren’Py (*.rpy)",
+        )
+        if not filename:
+            return
+        target = Path(filename)
+        if target.suffix.lower() != ".rpy":
+            target = target.with_suffix(".rpy")
+        try:
+            result = write_rpy(
+                self.store, target, include_start=self.start_checkbox.isChecked()
+            )
+        except (RpyExportError, OSError) as exc:
+            self.io_error_label.setText(f"Не удалось сохранить .rpy: {exc}")
+            self.io_error_label.show()
+            self.success_panel.hide()
+            self._schedule_fit_height()
+            return
+        self.io_error_label.hide()
+        self.exported_path = str(result.path)
+        self.preview.setPlainText(result.text)
+        self.preview.moveCursor(self.preview.textCursor().Start)
+        self.success_path.setText(
+            f"{result.path}\n"
+            f"define: {result.defines} · "
+            f"{plural_text(result.branches, 'ветка', 'ветки', 'веток')} · "
+            f"{plural_text(result.messages, 'сообщение', 'сообщения', 'сообщений')}"
+        )
+        self.success_panel.show()
+        self.cancel_button.setText("Закрыть")
+        self.save_button.setText("Сохранить ещё раз")
+        self.exported.emit(str(result.path))
+        self._schedule_fit_height()
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        self._schedule_fit_height()

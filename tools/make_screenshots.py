@@ -22,12 +22,12 @@ if os.name == "nt":
 
 from PyQt5.QtTest import QTest  # noqa: E402
 
-from branchtalk.app import create_application  # noqa: E402
-from branchtalk.demo import populate_demo  # noqa: E402
-from branchtalk.dialogs import CharacterDialog  # noqa: E402
-from branchtalk.main_window import MainWindow  # noqa: E402
-from branchtalk.rpy_dialog import RpyExportDialog  # noqa: E402
-from branchtalk.storage import Store  # noqa: E402
+from renpad.app import create_application  # noqa: E402
+from renpad.demo import populate_demo  # noqa: E402
+from renpad.dialogs import CharacterDialog  # noqa: E402
+from renpad.main_window import MainWindow  # noqa: E402
+from renpad.rpy_dialog import RpyExportDialog  # noqa: E402
+from renpad.storage import Store  # noqa: E402
 
 
 def main() -> int:

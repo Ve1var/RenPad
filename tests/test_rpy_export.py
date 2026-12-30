@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from branchtalk.rpy_export import (  # noqa: E402
+from renpad.rpy_export import (  # noqa: E402
     RpyExportError,
     build_rpy,
     escape_renpy_text,
@@ -19,14 +19,14 @@ from branchtalk.rpy_export import (  # noqa: E402
     validate_export,
     write_rpy,
 )
-from branchtalk.storage import ROOT_BRANCH_ID, Store, ValidationError  # noqa: E402
+from renpad.storage import ROOT_BRANCH_ID, Store, ValidationError  # noqa: E402
 
 
 class RpyExportTestCase(unittest.TestCase):
     def setUp(self) -> None:
         temp_root = ROOT / ".test-tmp"
         temp_root.mkdir(exist_ok=True)
-        self.data_dir = temp_root / f"vetv-rpy-{uuid.uuid4().hex[:10]}"
+        self.data_dir = temp_root / f"renpad-rpy-{uuid.uuid4().hex[:10]}"
         self.data_dir.mkdir()
         self.store = Store(self.data_dir, seed_if_new=True)
         self.iskra, self.mayak = self.store.characters
@@ -67,10 +67,10 @@ class RpyExportTestCase(unittest.TestCase):
         first = self.store.add_message(ROOT_BRANCH_ID, self.iskra.id, "Раз.")
         self.store.add_message(ROOT_BRANCH_ID, self.mayak.id, "Два.")
         text = build_rpy(self.store)
-        self.assertIn("label start:\n    jump vetv_root\n", text)
-        self.assertIn("# Ветка: Основная ветка\nlabel vetv_root:\n", text)
+        self.assertIn("label start:\n    jump renpad_root\n", text)
+        self.assertIn("# Ветка: Основная ветка\nlabel renpad_root:\n", text)
         self.assertIn('    iskra "Раз."\n', text)
-        body = text.split("label vetv_root:\n", 1)[1]
+        body = text.split("label renpad_root:\n", 1)[1]
         self.assertTrue(body.rstrip().endswith("return"))
         self.assertNotIn("    menu:", text)
         self.assertNotIn("Продолжить", text)
@@ -80,7 +80,7 @@ class RpyExportTestCase(unittest.TestCase):
     def test_empty_story_gets_valid_skeleton_without_menu(self) -> None:
         text = build_rpy(self.store)
         self.assertIn("# В истории пока нет сообщений.", text)
-        self.assertIn("label vetv_root:\n    pass\n    return", text)
+        self.assertIn("label renpad_root:\n    pass\n    return", text)
         self.assertNotIn("    menu:", text)
         self._assert_script_is_consistent(text)
 
@@ -88,8 +88,8 @@ class RpyExportTestCase(unittest.TestCase):
         self.store.add_message(ROOT_BRANCH_ID, self.iskra.id, "Текст.")
         text = build_rpy(self.store, include_start=False)
         self.assertNotIn("label start:", text)
-        self.assertNotIn("jump vetv_root", text)
-        self.assertIn("label vetv_root:", text)
+        self.assertNotIn("jump renpad_root", text)
+        self.assertIn("label renpad_root:", text)
         self.assertIn('    iskra "Текст."', text)
         self._assert_script_is_consistent(text)
 
@@ -130,12 +130,12 @@ class RpyExportTestCase(unittest.TestCase):
         menu_block = text.split("    menu:\n", 1)[1].split("    return", 1)[0]
         self.assertEqual(menu_block.count('":'), 3)
         self.assertNotIn("Продолжить", menu_block)
-        self.assertIn('        "Тропа к маяку":\n            jump vetv_branch_1', menu_block)
-        self.assertIn('        "Лесная тропа":\n            jump vetv_branch_2', menu_block)
-        self.assertIn('        "Тропа вдоль реки":\n            jump vetv_branch_3', menu_block)
+        self.assertIn('        "Тропа к маяку":\n            jump renpad_branch_1', menu_block)
+        self.assertIn('        "Лесная тропа":\n            jump renpad_branch_2', menu_block)
+        self.assertIn('        "Тропа вдоль реки":\n            jump renpad_branch_3', menu_block)
         # Содержимое каждой ветки находится только в её метке, а не внутри menu.
-        self.assertNotIn("Текст первой.", text.split("label vetv_branch_1:", 1)[0])
-        self.assertIn("label vetv_branch_1:", text)
+        self.assertNotIn("Текст первой.", text.split("label renpad_branch_1:", 1)[0])
+        self.assertIn("label renpad_branch_1:", text)
         self.assertIn('    mayak "Текст первой."', text)
         self.assertIn('    iskra "Текст второй."', text)
         self.assertIn('    iskra "Текст третьей."', text)
@@ -159,15 +159,15 @@ class RpyExportTestCase(unittest.TestCase):
         branch = self.store.create_branch(anchor.id, "Ответвление", "#7A5EA8")
         self.store.add_message(branch.id, self.mayak.id, "Текст ответвления.")
         text = build_rpy(self.store)
-        root_block = text.split("label vetv_root:\n", 1)[1].split("label vetv_root_after_2:", 1)[0]
+        root_block = text.split("label renpad_root:\n", 1)[1].split("label renpad_root_after_2:", 1)[0]
         self.assertIn("    menu:\n", root_block)
-        self.assertIn('        "Ответвление":\n            jump vetv_branch_1', root_block)
-        self.assertIn('        "Продолжить":\n            jump vetv_root_after_2', root_block)
+        self.assertIn('        "Ответвление":\n            jump renpad_branch_1', root_block)
+        self.assertIn('        "Продолжить":\n            jump renpad_root_after_2', root_block)
         self.assertNotIn("Остаток основной ветки.", root_block)
-        tail_block = text.split("label vetv_root_after_2:\n", 1)[1].split("# Ветка:", 1)[0]
+        tail_block = text.split("label renpad_root_after_2:\n", 1)[1].split("# Ветка:", 1)[0]
         self.assertIn('    iskra "Остаток основной ветки."', tail_block)
         self.assertTrue(tail_block.rstrip().endswith("return"))
-        self.assertIn('    mayak "Текст ответвления."', text.split("label vetv_branch_1:", 1)[1])
+        self.assertIn('    mayak "Текст ответвления."', text.split("label renpad_branch_1:", 1)[1])
         self._assert_script_is_consistent(text)
 
     def test_two_tails_in_one_branch_get_distinct_continue_labels(self) -> None:
@@ -180,10 +180,10 @@ class RpyExportTestCase(unittest.TestCase):
         self.store.add_message(b1.id, self.iskra.id, "Первая ветка.")
         self.store.add_message(b2.id, self.mayak.id, "Вторая ветка.")
         text = build_rpy(self.store)
-        self.assertIn("label vetv_root_after_1:", text)
-        self.assertIn("label vetv_root_after_3:", text)
-        self.assertIn('        "Продолжить":\n            jump vetv_root_after_1', text)
-        self.assertIn('        "Продолжить":\n            jump vetv_root_after_3', text)
+        self.assertIn("label renpad_root_after_1:", text)
+        self.assertIn("label renpad_root_after_3:", text)
+        self.assertIn('        "Продолжить":\n            jump renpad_root_after_1', text)
+        self.assertIn('        "Продолжить":\n            jump renpad_root_after_3', text)
         self._assert_script_is_consistent(text)
 
     def test_nested_branches_become_nested_labels_and_jumps(self) -> None:
@@ -193,9 +193,9 @@ class RpyExportTestCase(unittest.TestCase):
         second = self.store.create_branch(first_msg.id, "Вложенная", "#B44F70")
         self.store.add_message(second.id, self.iskra.id, "Вложенная реплика.")
         text = build_rpy(self.store)
-        first_block = text.split("label vetv_branch_1:", 1)[1].split("label vetv_branch_2:", 1)[0]
-        self.assertIn('        "Вложенная":\n            jump vetv_branch_2', first_block)
-        nested_block = text.split("label vetv_branch_2:", 1)[1]
+        first_block = text.split("label renpad_branch_1:", 1)[1].split("label renpad_branch_2:", 1)[0]
+        self.assertIn('        "Вложенная":\n            jump renpad_branch_2', first_block)
+        nested_block = text.split("label renpad_branch_2:", 1)[1]
         self.assertIn('    iskra "Вложенная реплика."', nested_block)
         self.assertNotIn("Вложенная реплика.", first_block)
         self._assert_script_is_consistent(text)
@@ -204,8 +204,8 @@ class RpyExportTestCase(unittest.TestCase):
         anchor = self.store.add_message(ROOT_BRANCH_ID, self.iskra.id, "Развилка.")
         self.store.create_branch(anchor.id, "Пока пустая", "#7A5EA8")
         text = build_rpy(self.store)
-        self.assertIn("label vetv_branch_1:\n    pass\n    return", text)
-        self.assertIn('        "Пока пустая":\n            jump vetv_branch_1', text)
+        self.assertIn("label renpad_branch_1:\n    pass\n    return", text)
+        self.assertIn('        "Пока пустая":\n            jump renpad_branch_1', text)
         self._assert_script_is_consistent(text)
 
     def test_branch_label_order_does_not_depend_on_cyrillic_names(self) -> None:
@@ -214,7 +214,7 @@ class RpyExportTestCase(unittest.TestCase):
         self.store.create_branch(anchor.id, "Море", "#5E7D4F")
         text = build_rpy(self.store)
         labels = self._labels(text)
-        self.assertEqual(labels, ["start", "vetv_root", "vetv_branch_1", "vetv_branch_2"])
+        self.assertEqual(labels, ["start", "renpad_root", "renpad_branch_1", "renpad_branch_2"])
         self.assertIsNone(re.search(r"^label [^A-Za-z_]", text, re.MULTILINE))
         self._assert_script_is_consistent(text)
 

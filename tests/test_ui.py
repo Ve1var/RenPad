@@ -23,12 +23,12 @@ from PyQt5.QtCore import Qt, QTimer  # noqa: E402
 from PyQt5.QtTest import QTest  # noqa: E402
 from PyQt5.QtWidgets import QApplication, QDialog  # noqa: E402
 
-from branchtalk.app import create_application  # noqa: E402
-from branchtalk.demo import populate_demo  # noqa: E402
-from branchtalk.dialogs import BranchDialog, CharacterDialog  # noqa: E402
-from branchtalk.main_window import MainWindow  # noqa: E402
-from branchtalk.rpy_dialog import RpyExportDialog  # noqa: E402
-from branchtalk.storage import ROOT_BRANCH_ID, Store  # noqa: E402
+from renpad.app import create_application  # noqa: E402
+from renpad.demo import populate_demo  # noqa: E402
+from renpad.dialogs import BranchDialog, CharacterDialog  # noqa: E402
+from renpad.main_window import MainWindow  # noqa: E402
+from renpad.rpy_dialog import RpyExportDialog  # noqa: E402
+from renpad.storage import ROOT_BRANCH_ID, Store  # noqa: E402
 
 
 APP: QApplication = create_application()
@@ -38,7 +38,7 @@ class UITestCase(unittest.TestCase):
     def setUp(self) -> None:
         temp_root = ROOT / ".test-tmp"
         temp_root.mkdir(exist_ok=True)
-        self.data_dir = temp_root / f"vetv-ui-{uuid.uuid4().hex[:10]}"
+        self.data_dir = temp_root / f"renpad-ui-{uuid.uuid4().hex[:10]}"
         self.data_dir.mkdir()
         self.store = Store(self.data_dir, seed_if_new=True)
         self.alice, self.bob = self.store.characters
@@ -102,15 +102,15 @@ class MainWindowTests(UITestCase):
         window.composer.combo.setCurrentIndex(1)
         self.wait(20)
         self.assertEqual(window.current_author_id, self.bob.id)
-        window.composer.set_text("Привет, Ветвь!\nВторая строка.")
+        window.composer.set_text("Привет, RenPad!\nВторая строка.")
         self.wait(20)
-        self.assertEqual(window.composer.text(), "Привет, Ветвь!\nВторая строка.")
+        self.assertEqual(window.composer.text(), "Привет, RenPad!\nВторая строка.")
         window.composer.send_button.click()
         self.wait()
 
         self.assertEqual(len(self.store.messages), 1)
         message = self.store.messages[0]
-        self.assertEqual(message.text, "Привет, Ветвь!\nВторая строка.")
+        self.assertEqual(message.text, "Привет, RenPad!\nВторая строка.")
         self.assertEqual(message.author_id, self.bob.id)
         self.assertEqual(message.author["name"], "Маяк")
         self.assertEqual(message.author["color"], self.bob.color)
@@ -121,12 +121,12 @@ class MainWindowTests(UITestCase):
         self.assertTrue(window.toast.isVisible())
 
         saved = self.raw()["messages"][0]
-        self.assertEqual(saved["text"], "Привет, Ветвь!\nВторая строка.")
+        self.assertEqual(saved["text"], "Привет, RenPad!\nВторая строка.")
         self.assertEqual(saved["author"]["name"], "Маяк")
         self.assertEqual(saved["author"]["color"], self.bob.color)
         self.assertEqual(saved["branch_id"], ROOT_BRANCH_ID)
         reloaded = Store(self.data_dir, seed_if_new=False)
-        self.assertEqual(reloaded.messages[0].text, "Привет, Ветвь!\nВторая строка.")
+        self.assertEqual(reloaded.messages[0].text, "Привет, RenPad!\nВторая строка.")
         self.assertEqual(reloaded.messages[0].author, self.store.messages[0].author)
 
     def test_enter_sends_and_shift_enter_adds_newline(self) -> None:
@@ -446,7 +446,7 @@ class MainWindowTests(UITestCase):
             if isinstance(dialog, RpyExportDialog):
                 seen["dialog"] = dialog
                 with patch(
-                    "branchtalk.rpy_dialog.QFileDialog.getSaveFileName",
+                    "renpad.rpy_dialog.QFileDialog.getSaveFileName",
                     return_value=(
                         str(target_without_suffix),
                         "Сценарий Ren’Py (*.rpy)",
@@ -475,9 +475,9 @@ class MainWindowTests(UITestCase):
         self.assertIn('define iskra = Character("Искра", who_color="#CC6447")', text)
         self.assertIn('define mayak = Character("Маяк", who_color="#3F7C85")', text)
         self.assertIn("    menu:", text)
-        self.assertIn('        "Тропа к маяку":\n            jump vetv_branch_1', text)
+        self.assertIn('        "Тропа к маяку":\n            jump renpad_branch_1', text)
         self.assertIn('    mayak "Сообщение первой ветки."', text)
-        self.assertIn("label start:\n    jump vetv_root", text)
+        self.assertIn("label start:\n    jump renpad_root", text)
         self.assertTrue(window.toast.isVisible())
         self.assertIn("Ren’Py", window.toast.label.text())
 
@@ -489,7 +489,7 @@ class MainWindowTests(UITestCase):
         window.select_branch(nested.id)
         self.wait()
         self.assertEqual(window.current_branch_id, nested.id)
-        with patch("branchtalk.main_window.ChoiceDialog.ask", return_value=True):
+        with patch("renpad.main_window.ChoiceDialog.ask", return_value=True):
             window._delete_branch_with_confirmation(b1.id)
         self.wait(90)
         self.assertNotIn(b1.id, window.sidebar.items)
@@ -502,7 +502,7 @@ class MainWindowTests(UITestCase):
         self.assertNotIn("Вложенное сообщение.", [m["text"] for m in self.raw()["messages"]])
 
         # Отказ в подтверждении ничего не удаляет.
-        with patch("branchtalk.main_window.ChoiceDialog.ask", return_value=False):
+        with patch("renpad.main_window.ChoiceDialog.ask", return_value=False):
             window._delete_branch_with_confirmation(b2.id)
         self.wait(30)
         self.assertIn(b2.id, window.sidebar.items)
@@ -603,7 +603,7 @@ class CharacterDialogTests(UITestCase):
         self.assertEqual(len(changes), 3)
 
         # Удаление персонажа не удаляет сообщения.
-        with patch("branchtalk.dialogs.ChoiceDialog.ask", return_value=True) as ask_mock:
+        with patch("renpad.dialogs.ChoiceDialog.ask", return_value=True) as ask_mock:
             dialog.delete_button.click()
         self.wait(80)
         self.assertTrue(ask_mock.called)
@@ -622,7 +622,7 @@ class CharacterDialogTests(UITestCase):
         self.wait(20)
         self.assertTrue(dialog._dirty)
         self.assertEqual(dialog.preview_name.text(), "Временное имя")
-        with patch("branchtalk.dialogs.ChoiceDialog.ask", return_value=True) as ask_mock:
+        with patch("renpad.dialogs.ChoiceDialog.ask", return_value=True) as ask_mock:
             dialog.cancel_button.click()
         self.wait(40)
         self.assertTrue(ask_mock.called)
@@ -698,9 +698,9 @@ class RpyExportDialogTests(UITestCase):
         self.assertTrue(dialog.save_button.isEnabled())
         preview = dialog.preview.toPlainText()
         self.assertIn('define iskra = Character("Искра", who_color="#CC6447")', preview)
-        self.assertIn("label start:\n    jump vetv_root", preview)
+        self.assertIn("label start:\n    jump renpad_root", preview)
         self.assertIn("    menu:", preview)
-        self.assertIn("label vetv_branch_1:", preview)
+        self.assertIn("label renpad_branch_1:", preview)
         self.assertIn("game/", dialog.hint_label.text())
 
         signal_paths: list[str] = []
@@ -709,12 +709,12 @@ class RpyExportDialogTests(UITestCase):
         self.wait(30)
         preview_without_start = dialog.preview.toPlainText()
         self.assertNotIn("label start:", preview_without_start)
-        self.assertIn("call vetv_root", dialog.hint_label.text())
-        self.assertIn("label vetv_root:", preview_without_start)
+        self.assertIn("call renpad_root", dialog.hint_label.text())
+        self.assertIn("label renpad_root:", preview_without_start)
 
         target = self.data_dir / "exports" / "my_story"  # без суффикса
         with patch(
-            "branchtalk.rpy_dialog.QFileDialog.getSaveFileName",
+            "renpad.rpy_dialog.QFileDialog.getSaveFileName",
             return_value=(str(target), "Сценарий Ren’Py (*.rpy)"),
         ) as save_mock:
             dialog.save_button.click()
@@ -763,7 +763,7 @@ class RpyExportDialogTests(UITestCase):
         self.assertFalse(dialog.isVisible())
         self.assertEqual(dialog.result(), QDialog.Rejected)
         with patch(
-            "branchtalk.rpy_dialog.QFileDialog.getSaveFileName",
+            "renpad.rpy_dialog.QFileDialog.getSaveFileName",
             return_value=(str(self.data_dir / "must_not_exist.rpy"), "*.rpy"),
         ) as save_mock:
             dialog._choose_and_export()
@@ -774,9 +774,9 @@ class RpyExportDialogTests(UITestCase):
         self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Текст.")
         dialog = self._dialog()
         with patch(
-            "branchtalk.rpy_dialog.QFileDialog.getSaveFileName",
+            "renpad.rpy_dialog.QFileDialog.getSaveFileName",
             return_value=(str(self.data_dir / "story.rpy"), "*.rpy"),
-        ), patch("branchtalk.rpy_dialog.write_rpy", side_effect=OSError("диск недоступен")):
+        ), patch("renpad.rpy_dialog.write_rpy", side_effect=OSError("диск недоступен")):
             dialog.save_button.click()
         self.wait(30)
         self.assertIsNone(dialog.exported_path)

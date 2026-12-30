@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from branchtalk.storage import (
+from renpad.storage import (
     ROOT_BRANCH_ID,
     CorruptDataError,
     Store,
@@ -24,7 +24,7 @@ class StorageTestCase(unittest.TestCase):
     def setUp(self) -> None:
         temp_root = ROOT / ".test-tmp"
         temp_root.mkdir(exist_ok=True)
-        self.data_dir = temp_root / f"vetv-storage-{uuid.uuid4().hex[:10]}"
+        self.data_dir = temp_root / f"renpad-storage-{uuid.uuid4().hex[:10]}"
         self.data_dir.mkdir()
         self.store = Store(self.data_dir, seed_if_new=True)
         self.alice, self.bob = self.store.characters

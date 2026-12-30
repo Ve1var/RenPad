@@ -1,6 +1,6 @@
-"""Запуск приложения «Ветвь»: python main.py"""
+"""Запуск приложения RenPad: python main.py"""
 
-from branchtalk.app import main
+from renpad.app import main
 
 
 if __name__ == "__main__":
