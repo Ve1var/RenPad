@@ -424,3 +424,7 @@ python tools/make_screenshots.py
 ```
 
 The script uses the temporary `.screenshots-tmp` folder and does not touch your data. It writes `main.png`, `branch-nested.png`, `rpy-export.png` and `characters.png` into `docs/screenshots/en/` and `docs/screenshots/ru/`. The English README shows the English set; the Russian README ([README_RU.md](README_RU.md)) shows the Russian set.
+
+# Credits
+
+Built with the assistance of AI coding tools (DeepSeek Harness).
