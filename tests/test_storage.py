@@ -1,0 +1,331 @@
+from __future__ import annotations
+
+import json
+import shutil
+import sys
+import unittest
+import uuid
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from branchtalk.storage import (
+    ROOT_BRANCH_ID,
+    CorruptDataError,
+    Store,
+    StoreError,
+    ValidationError,
+)
+
+
+class StorageTestCase(unittest.TestCase):
+    def setUp(self) -> None:
+        temp_root = ROOT / ".test-tmp"
+        temp_root.mkdir(exist_ok=True)
+        self.data_dir = temp_root / f"vetv-storage-{uuid.uuid4().hex[:10]}"
+        self.data_dir.mkdir()
+        self.store = Store(self.data_dir, seed_if_new=True)
+        self.alice, self.bob = self.store.characters
+
+    def tearDown(self) -> None:
+        shutil.rmtree(self.data_dir, ignore_errors=True)
+
+    def _raw(self) -> dict:
+        return json.loads((self.data_dir / "data.json").read_text(encoding="utf-8"))
+
+    def _chain(self, branch_id: str, count: int = 1) -> list:
+        result = []
+        for index in range(count):
+            result.append(
+                self.store.add_message(branch_id, self.alice.id, f"Сообщение {index + 1}")
+            )
+        return result
+
+    # -------------------------------------------------------------- основа
+    def test_new_store_seeds_characters_root_and_file(self) -> None:
+        self.assertTrue((self.data_dir / "data.json").exists())
+        self.assertEqual([b.id for b in self.store.branches], [ROOT_BRANCH_ID])
+        self.assertEqual(len(self.store.characters), 2)
+        self.assertEqual(self.store.messages, [])
+        self.assertEqual(self.store.get_branch(ROOT_BRANCH_ID).parent_branch_id, None)
+        raw = self._raw()
+        self.assertEqual(raw["version"], 1)
+        self.assertEqual(len(raw["characters"]), 2)
+        self.assertEqual(raw["messages"], [])
+        self.assertEqual(list(self.data_dir.glob("*.tmp")), [])
+
+    def test_existing_empty_store_is_not_reseeded(self) -> None:
+        for character in list(self.store.characters):
+            self.store.delete_character(character.id)
+        reloaded = Store(self.data_dir, seed_if_new=True)
+        self.assertEqual(reloaded.characters, [])
+
+    # -------------------------------------------------------------- сообщения
+    def test_add_message_autosaves_text_character_color_and_position(self) -> None:
+        message = self.store.add_message(ROOT_BRANCH_ID, self.bob.id, "  Привет,\nмир!  ")
+        self.assertEqual(message.text, "Привет,\nмир!")
+        self.assertEqual(message.author["name"], "Маяк")
+        self.assertEqual(message.author["color"], self.bob.color)
+        self.assertEqual(message.author["glyph"], self.bob.glyph)
+        self.assertIsNone(message.parent_id)
+
+        raw = self._raw()
+        saved = raw["messages"][0]
+        self.assertEqual(saved["text"], "Привет,\nмир!")
+        self.assertEqual(saved["author_id"], self.bob.id)
+        self.assertEqual(saved["author"]["name"], "Маяк")
+        self.assertEqual(saved["author"]["color"], self.bob.color)
+        self.assertEqual(saved["author"]["role"], self.bob.role)
+        self.assertEqual(saved["branch_id"], ROOT_BRANCH_ID)
+        self.assertEqual(saved["created_at"], message.created_at)
+
+        reloaded = Store(self.data_dir, seed_if_new=False)
+        self.assertEqual(len(reloaded.messages), 1)
+        self.assertEqual(reloaded.messages[0].to_dict(), message.to_dict())
+        self.assertEqual(list(self.data_dir.glob("*.tmp")), [])
+
+    def test_message_parent_chain_is_linear_inside_branch(self) -> None:
+        first = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Раз")
+        second = self.store.add_message(ROOT_BRANCH_ID, self.bob.id, "Два")
+        third = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Три")
+        self.assertIsNone(first.parent_id)
+        self.assertEqual(second.parent_id, first.id)
+        self.assertEqual(third.parent_id, second.id)
+        branch = self.store.create_branch(second.id, "После второго", "#3F7C85")
+        child_first = self.store.add_message(branch.id, self.bob.id, "Ветка")
+        self.assertEqual(child_first.parent_id, second.id)
+        self.assertEqual(branch.parent_branch_id, ROOT_BRANCH_ID)
+        self.assertEqual(branch.anchor_message_id, second.id)
+
+    def test_edit_message_saves_marks_edited_and_rejects_empty(self) -> None:
+        message = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Черновик")
+        self.assertIsNone(message.edited_at)
+        edited = self.store.edit_message(message.id, "  Исправленный текст  ")
+        self.assertEqual(edited.text, "Исправленный текст")
+        self.assertIsNotNone(edited.edited_at)
+        self.assertEqual(self._raw()["messages"][0]["text"], "Исправленный текст")
+        self.assertIsNotNone(self._raw()["messages"][0]["edited_at"])
+
+        with self.assertRaises(ValidationError):
+            self.store.edit_message(message.id, "   \n ")
+        self.assertEqual(self.store.get_message(message.id).text, "Исправленный текст")
+
+    def test_editing_does_not_change_author_or_created_time(self) -> None:
+        message = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Текст")
+        before = (message.author.copy(), message.created_at, message.parent_id)
+        self.store.edit_message(message.id, "Новый текст")
+        after = self.store.get_message(message.id)
+        self.assertEqual((after.author, after.created_at, after.parent_id), before)
+
+    # -------------------------------------------------------------- ветки
+    def test_three_branches_after_message_and_visible_chain_switches(self) -> None:
+        self._chain(ROOT_BRANCH_ID, 2)
+        anchor = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Развилка")
+        branches = [
+            self.store.create_branch(anchor.id, name, color)
+            for name, color in (
+                ("Тропа к маяку", "#3F7C85"),
+                ("Лесная тропа", "#5E7D4F"),
+                ("Тропа вдоль реки", "#BF5A43"),
+            )
+        ]
+        self.assertEqual(len(self.store.branches_at(anchor.id)), 3)
+        self.assertEqual(self.store.child_branches(ROOT_BRANCH_ID), branches)
+        contents = {}
+        for index, branch in enumerate(branches):
+            contents[branch.id] = self.store.add_message(branch.id, self.alice.id, f"Ветка {index}")
+
+        for branch in branches:
+            visible, active = self.store.visible_chain(branch.id)
+            ids = [m.id for m in visible]
+            self.assertEqual(ids[:3], [m.id for m in self.store.branch_messages(ROOT_BRANCH_ID)])
+            self.assertEqual(ids[3:], [contents[branch.id].id])
+            for other in branches:
+                if other.id != branch.id:
+                    self.assertNotIn(contents[other.id].id, ids)
+            self.assertEqual(active, {anchor.id: branch.id})
+
+    def test_nested_branch_chain_stops_parent_at_anchor(self) -> None:
+        root_msg = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Корень")
+        branch = self.store.create_branch(root_msg.id, "Первая", "#3F7C85")
+        first = self.store.add_message(branch.id, self.bob.id, "Раз")
+        anchor = self.store.add_message(branch.id, self.alice.id, "Два — развилка")
+        hidden_tail = self.store.add_message(branch.id, self.bob.id, "Хвост первой")
+        nested = self.store.create_branch(anchor.id, "Вложенная", "#B44F70")
+        nested_message = self.store.add_message(nested.id, self.alice.id, "Внутри")
+
+        visible, active = self.store.visible_chain(nested.id)
+        ids = [m.id for m in visible]
+        self.assertEqual(ids, [root_msg.id, first.id, anchor.id, nested_message.id])
+        self.assertNotIn(hidden_tail.id, ids)
+        self.assertEqual(active, {root_msg.id: branch.id, anchor.id: nested.id})
+        self.assertEqual(self.store.branch_path(nested.id), [self.store.get_branch("root"), branch, nested])
+        self.assertEqual(self.store.branch_depth(nested.id), 2)
+        self.assertEqual(
+            self.store.branch_segment(branch.id, anchor.id),
+            [first, anchor],
+        )
+
+    def test_branch_name_rename_and_color_are_saved(self) -> None:
+        root_msg = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Развилка")
+        branch = self.store.create_branch(root_msg.id, "Ветка 1", "#3F7C85")
+        updated = self.store.update_branch(branch.id, name="  Тропа   к маяку ", color="#b44f70")
+        self.assertEqual(updated.name, "Тропа к маяку")
+        self.assertEqual(updated.color, "#B44F70")
+        reloaded = Store(self.data_dir, seed_if_new=False)
+        self.assertEqual(reloaded.get_branch(branch.id).name, "Тропа к маяку")
+        self.assertEqual(reloaded.get_branch(branch.id).color, "#B44F70")
+        self.assertEqual(self.store.suggest_branch_name(), "Ветка 1")
+        self.store.create_branch(root_msg.id, "Ветка 1", "#7A5EA8")
+        self.assertEqual(self.store.suggest_branch_name(), "Ветка 2")
+
+    def test_branch_and_character_names_are_unique_case_insensitive(self) -> None:
+        root_msg = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Развилка")
+        self.store.create_branch(root_msg.id, "Тропа", "#3F7C85")
+        with self.assertRaises(ValidationError):
+            self.store.create_branch(root_msg.id, "  тропа ", "#7A5EA8")
+        with self.assertRaises(ValidationError):
+            self.store.update_branch(root_msg.branch_id, name="ТРОПА")
+        with self.assertRaises(ValidationError):
+            self.store.update_branch(ROOT_BRANCH_ID, name="Тропа")
+        with self.assertRaises(ValidationError):
+            self.store.create_character("искра", "дубль", "#CC6447")
+        with self.assertRaises(ValidationError):
+            self.store.update_character(self.bob.id, "ИСКРА", "дубль", "#3F7C85", "moon")
+
+    def test_root_branch_can_be_renamed_and_recolored_but_not_deleted(self) -> None:
+        self.store.update_branch(ROOT_BRANCH_ID, name="У костра", color="#ABC123")
+        self.assertEqual(self.store.get_branch(ROOT_BRANCH_ID).name, "У костра")
+        self.assertEqual(self.store.get_branch(ROOT_BRANCH_ID).color, "#ABC123")
+        with self.assertRaises(ValidationError):
+            self.store.delete_branch(ROOT_BRANCH_ID)
+        self.assertTrue(self.store.get_branch(ROOT_BRANCH_ID))
+
+    def test_delete_branch_cascades_only_its_subtree(self) -> None:
+        root_msg = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Корень")
+        first = self.store.create_branch(root_msg.id, "Первая", "#3F7C85")
+        first_msg = self.store.add_message(first.id, self.bob.id, "Текст первой")
+        nested = self.store.create_branch(first_msg.id, "Вложенная", "#B44F70")
+        nested_msg = self.store.add_message(nested.id, self.alice.id, "Текст вложенной")
+        other = self.store.create_branch(root_msg.id, "Соседняя", "#BF5A43")
+        other_msg = self.store.add_message(other.id, self.alice.id, "Текст соседней")
+
+        self.assertEqual(self.store.deletion_stats(first.id), (2, 2))
+        removed = self.store.delete_branch(first.id)
+        self.assertEqual(removed, (2, 2))
+        remaining_branch_ids = {b.id for b in self.store.branches}
+        self.assertEqual(remaining_branch_ids, {ROOT_BRANCH_ID, other.id})
+        remaining_message_ids = {m.id for m in self.store.messages}
+        self.assertEqual(remaining_message_ids, {root_msg.id, other_msg.id})
+        self.assertNotIn(first_msg.id, remaining_message_ids)
+        self.assertNotIn(nested_msg.id, remaining_message_ids)
+        with self.assertRaises(ValidationError):
+            self.store.get_branch(nested.id)
+        reloaded = Store(self.data_dir, seed_if_new=False)
+        self.assertEqual({m.id for m in reloaded.messages}, remaining_message_ids)
+
+    # -------------------------------------------------------------- персонажи
+    def test_create_and_update_character_and_sync_message_snapshots(self) -> None:
+        created = self.store.create_character("Тихий Ветер", "странник", "#7a5ea8", "feather")
+        self.assertEqual(created.color, "#7A5EA8")
+        message = self.store.add_message(ROOT_BRANCH_ID, created.id, "Я слышу море.")
+        updated = self.store.update_character(
+            created.id, "Ветер", "проводник", "#b44f70", "leaf"
+        )
+        self.assertEqual(updated.name, "Ветер")
+        self.assertEqual(message.author["name"], "Ветер")
+        self.assertEqual(message.author["color"], "#B44F70")
+        self.assertEqual(message.author["glyph"], "leaf")
+        self.assertEqual(self.store.get_message(message.id).author["role"], "проводник")
+        raw = self._raw()
+        saved_message = raw["messages"][0]
+        self.assertEqual(saved_message["author"]["name"], "Ветер")
+        self.assertEqual(saved_message["author"]["color"], "#B44F70")
+        raw_character = next(c for c in raw["characters"] if c["id"] == created.id)
+        self.assertEqual(raw_character["role"], "проводник")
+        self.assertEqual(raw_character["glyph"], "leaf")
+
+    def test_deleting_character_keeps_author_snapshot_in_messages(self) -> None:
+        message = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Я останусь в тексте.")
+        self.store.delete_character(self.alice.id)
+        self.assertEqual(len(self.store.characters), 1)
+        saved = Store(self.data_dir, seed_if_new=False)
+        self.assertEqual(len(saved.characters), 1)
+        restored = saved.get_message(message.id)
+        self.assertEqual(restored.author["name"], "Искра")
+        self.assertEqual(restored.author["color"], self.alice.color)
+        self.assertEqual(restored.author["glyph"], self.alice.glyph)
+
+    def test_character_validation_and_defaults(self) -> None:
+        with self.assertRaises(ValidationError):
+            self.store.create_character("   ", "роль", "#CC6447")
+        with self.assertRaises(ValidationError):
+            self.store.create_character("Имя", "роль", "not-a-color")
+        with self.assertRaises(ValidationError):
+            self.store.create_character("Имя", "роль", "#CC6447", "rocket")
+        with self.assertRaises(ValidationError):
+            self.store.create_character("Длинное имя" * 5, "роль", "#CC6447")
+        character = self.store.create_character("Без роли", "   ", "#4b5b9a")
+        self.assertEqual(character.role, "Участник")
+        self.assertEqual(character.color, "#4B5B9A")
+        self.assertEqual(character.glyph, "spark")
+
+    # -------------------------------------------------------------- валидация и восстановление
+    def test_message_and_branch_validation(self) -> None:
+        with self.assertRaises(ValidationError):
+            self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "  \n ")
+        with self.assertRaises(ValidationError):
+            self.store.add_message("missing", self.alice.id, "Текст")
+        with self.assertRaises(ValidationError):
+            self.store.add_message(ROOT_BRANCH_ID, "missing", "Текст")
+        message = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Текст")
+        with self.assertRaises(ValidationError):
+            self.store.create_branch(message.id, "   ", "#3F7C85")
+        with self.assertRaises(ValidationError):
+            self.store.create_branch(message.id, "Ветка", "#12345")
+        with self.assertRaises(ValidationError):
+            self.store.create_branch(message.id, "Ветка", "#GGGGGG")
+        with self.assertRaises(ValidationError):
+            self.store.create_branch("missing", "Ветка", "#3F7C85")
+
+    def test_corrupt_json_is_backed_up_in_recovery_mode(self) -> None:
+        path = self.data_dir / "data.json"
+        path.write_text("{это не json", encoding="utf-8")
+        with self.assertRaises(CorruptDataError):
+            Store(self.data_dir, recover=False)
+        recovered = Store(self.data_dir, seed_if_new=True, recover=True)
+        self.assertIsNotNone(recovered.recovered_from)
+        backup = recovered.recovered_from
+        self.assertTrue(backup.exists())
+        self.assertIn("data.corrupt-", backup.name)
+        self.assertEqual(backup.read_text(encoding="utf-8"), "{это не json")
+        self.assertEqual(len(recovered.branches), 1)
+        self.assertEqual(len(recovered.messages), 0)
+        self.assertTrue((self.data_dir / "data.json").exists())
+
+    def test_structurally_invalid_data_is_rejected(self) -> None:
+        message = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Текст")
+        raw = self._raw()
+        raw["messages"][0]["parent_id"] = "msg_missing"
+        (self.data_dir / "data.json").write_text(
+            json.dumps(raw, ensure_ascii=False), encoding="utf-8"
+        )
+        with self.assertRaises(CorruptDataError):
+            Store(self.data_dir, recover=False)
+
+        raw = self._raw()
+        raw["messages"][0]["parent_id"] = message.parent_id
+        raw["branches"][0]["name"] = "Основная ветка"
+        raw["branches"][0]["color"] = "#2F5D50"
+        raw["version"] = 99
+        (self.data_dir / "data.json").write_text(
+            json.dumps(raw, ensure_ascii=False), encoding="utf-8"
+        )
+        with self.assertRaises(CorruptDataError):
+            Store(self.data_dir, recover=False)
+
+
+if __name__ == "__main__":
+    unittest.main()

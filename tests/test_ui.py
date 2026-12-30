@@ -1,0 +1,677 @@
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import sys
+import unittest
+import uuid
+from pathlib import Path
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+if os.name == "nt":
+    os.environ.setdefault(
+        "QT_QPA_FONTDIR", str(Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts")
+    )
+
+from PyQt5.QtCore import Qt, QTimer  # noqa: E402
+from PyQt5.QtTest import QTest  # noqa: E402
+from PyQt5.QtWidgets import QApplication, QDialog  # noqa: E402
+
+from branchtalk.app import create_application  # noqa: E402
+from branchtalk.demo import populate_demo  # noqa: E402
+from branchtalk.dialogs import BranchDialog, CharacterDialog  # noqa: E402
+from branchtalk.main_window import MainWindow  # noqa: E402
+from branchtalk.storage import ROOT_BRANCH_ID, Store  # noqa: E402
+
+
+APP: QApplication = create_application()
+
+
+class UITestCase(unittest.TestCase):
+    def setUp(self) -> None:
+        temp_root = ROOT / ".test-tmp"
+        temp_root.mkdir(exist_ok=True)
+        self.data_dir = temp_root / f"vetv-ui-{uuid.uuid4().hex[:10]}"
+        self.data_dir.mkdir()
+        self.store = Store(self.data_dir, seed_if_new=True)
+        self.alice, self.bob = self.store.characters
+        self.widgets: list = []
+
+    def tearDown(self) -> None:
+        for widget in reversed(self.widgets):
+            try:
+                if hasattr(widget, "_dirty"):
+                    widget._dirty = False
+                widget.close()
+                widget.deleteLater()
+            except RuntimeError:
+                pass
+        QTest.qWait(25)
+        shutil.rmtree(self.data_dir, ignore_errors=True)
+
+    # -------------------------------------------------------------- помощники
+    def show_window(self, width: int = 1280, height: int = 840) -> MainWindow:
+        window = MainWindow(self.store)
+        self.widgets.append(window)
+        window.resize(width, height)
+        window.show()
+        QTest.qWait(90)
+        return window
+
+    def wait(self, milliseconds: int = 70) -> None:
+        QTest.qWait(milliseconds)
+
+    def raw(self) -> dict:
+        return json.loads((self.data_dir / "data.json").read_text(encoding="utf-8"))
+
+    def add_three_branches(self):
+        self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Первый корневой тезис.")
+        self.store.add_message(ROOT_BRANCH_ID, self.bob.id, "Второй корневой тезис.")
+        anchor = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Развилка истории.")
+        b1 = self.store.create_branch(anchor.id, "Тропа к маяку", "#3F7C85")
+        b2 = self.store.create_branch(anchor.id, "Лесная тропа", "#5E7D4F")
+        b3 = self.store.create_branch(anchor.id, "Тропа вдоль реки", "#BF5A43")
+        m1 = self.store.add_message(b1.id, self.bob.id, "Сообщение первой ветки.")
+        m2 = self.store.add_message(b2.id, self.alice.id, "Сообщение второй ветки.")
+        m3 = self.store.add_message(b3.id, self.bob.id, "Сообщение третьей ветки.")
+        return anchor, (b1, b2, b3), (m1, m2, m3)
+
+
+class MainWindowTests(UITestCase):
+    def test_empty_state_and_initial_controls(self) -> None:
+        window = self.show_window()
+        self.assertEqual(len(self.store.messages), 0)
+        self.assertIsNotNone(window.chat.empty_state)
+        self.assertEqual(window.chat.visible_ids, [])
+        self.assertEqual(len(window.sidebar.items), 1)
+        self.assertEqual(window.composer.combo.count(), 2)
+        self.assertTrue(window.composer.combo.isEnabled())
+        self.assertTrue(window.composer.send_button.isEnabled())
+        self.assertIn("Основная ветка", window.header.title_label.text())
+        self.assertIn("Основная ветка", window.sidebar.items[ROOT_BRANCH_ID].title_label.text())
+
+    def test_composer_send_persists_message_author_and_color(self) -> None:
+        window = self.show_window()
+        window.composer.combo.setCurrentIndex(1)
+        self.wait(20)
+        self.assertEqual(window.current_author_id, self.bob.id)
+        window.composer.set_text("Привет, Ветвь!\nВторая строка.")
+        self.wait(20)
+        self.assertEqual(window.composer.text(), "Привет, Ветвь!\nВторая строка.")
+        window.composer.send_button.click()
+        self.wait()
+
+        self.assertEqual(len(self.store.messages), 1)
+        message = self.store.messages[0]
+        self.assertEqual(message.text, "Привет, Ветвь!\nВторая строка.")
+        self.assertEqual(message.author_id, self.bob.id)
+        self.assertEqual(message.author["name"], "Маяк")
+        self.assertEqual(message.author["color"], self.bob.color)
+        self.assertEqual(message.author["glyph"], "moon")
+        self.assertEqual(window.composer.text(), "")
+        self.assertIn(message.id, window.chat.cards)
+        self.assertIn(message.id, window.chat.visible_ids)
+        self.assertTrue(window.toast.isVisible())
+
+        saved = self.raw()["messages"][0]
+        self.assertEqual(saved["text"], "Привет, Ветвь!\nВторая строка.")
+        self.assertEqual(saved["author"]["name"], "Маяк")
+        self.assertEqual(saved["author"]["color"], self.bob.color)
+        self.assertEqual(saved["branch_id"], ROOT_BRANCH_ID)
+        reloaded = Store(self.data_dir, seed_if_new=False)
+        self.assertEqual(reloaded.messages[0].text, "Привет, Ветвь!\nВторая строка.")
+        self.assertEqual(reloaded.messages[0].author, self.store.messages[0].author)
+
+    def test_enter_sends_and_shift_enter_adds_newline(self) -> None:
+        window = self.show_window()
+        window.composer.input.setFocus()
+        QTest.keyClicks(window.composer.input, "First line")
+        QTest.keyClick(window.composer.input, Qt.Key_Return, Qt.ShiftModifier)
+        QTest.keyClicks(window.composer.input, "Second line")
+        self.wait(15)
+        self.assertEqual(window.composer.text(), "First line\nSecond line")
+        QTest.keyClick(window.composer.input, Qt.Key_Return)
+        self.wait()
+        self.assertEqual(len(self.store.messages), 1)
+        self.assertEqual(self.store.messages[0].text, "First line\nSecond line")
+
+    def test_copy_and_edit_message_with_autosave(self) -> None:
+        message = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Исходный текст для копирования.")
+        window = self.show_window()
+        window.refresh(scroll="bottom")
+        self.wait()
+        card = window.chat.cards[message.id]
+        card.copy_button.click()
+        self.wait(20)
+        self.assertEqual(QApplication.clipboard().text(), "Исходный текст для копирования.")
+        self.assertEqual(card.copy_button.text(), "Скопировано")
+
+        card.edit_button.click()
+        self.wait(20)
+        self.assertTrue(card.editor.isVisible())
+        self.assertFalse(card.normal_actions.isVisible())
+        card.editor.setPlainText("Отредактированный текст.")
+        card.save_edit_button.click()
+        self.wait()
+
+        saved = self.store.get_message(message.id)
+        self.assertEqual(saved.text, "Отредактированный текст.")
+        self.assertIsNotNone(saved.edited_at)
+        self.assertEqual(self.raw()["messages"][0]["text"], "Отредактированный текст.")
+        self.assertIsNotNone(self.raw()["messages"][0]["edited_at"])
+        updated_card = window.chat.cards[message.id]
+        self.assertEqual(updated_card.text_label.text(), "Отредактированный текст.")
+        self.assertEqual(QApplication.clipboard().text(), "Исходный текст для копирования.")
+
+        # Пустой текст не сохраняется, редактор остаётся открытым с подсказкой.
+        updated_card.edit_button.click()
+        self.wait(20)
+        updated_card.editor.setPlainText("   \n ")
+        updated_card.save_edit_button.click()
+        self.wait(20)
+        self.assertEqual(self.store.get_message(message.id).text, "Отредактированный текст.")
+        self.assertTrue(updated_card.error_label.isVisible())
+        self.assertTrue(updated_card._editing)
+        self.assertEqual(self.raw()["messages"][0]["text"], "Отредактированный текст.")
+
+        # Отмена возвращает исходный текст без записи на диск.
+        updated_card.cancel_edit_button.click()
+        self.wait(20)
+        self.assertFalse(updated_card._editing)
+        self.assertTrue(updated_card.text_label.isVisible())
+        self.assertEqual(updated_card.text_label.text(), "Отредактированный текст.")
+
+    def test_three_branch_buttons_switch_branches_and_sidebar_updates(self) -> None:
+        anchor, (b1, b2, b3), (m1, m2, m3) = self.add_three_branches()
+        window = self.show_window()
+        window.refresh(scroll="bottom")
+        self.wait()
+
+        bar = window.chat.bars[anchor.id]
+        self.assertEqual(len(bar.chips), 3)
+        self.assertEqual({c.text() for c in bar.chips}, {b1.name, b2.name, b3.name})
+        self.assertIsNone(bar.active_child_id)
+        self.assertEqual(len(window.sidebar.items), 4)
+        for branch in (b1, b2, b3):
+            self.assertIn(branch.id, window.sidebar.items)
+        self.assertEqual(window.sidebar.total_label.text(), "4")
+        self.assertNotIn(m1.id, window.chat.visible_ids)
+        self.assertNotIn(m2.id, window.chat.visible_ids)
+        self.assertNotIn(m3.id, window.chat.visible_ids)
+
+        def chip(branch_id: str):
+            current_bar = window.chat.bars[anchor.id]
+            return next(c for c in current_bar.chips if c.property("branchId") == branch_id)
+
+        chip(b1.id).click()
+        self.wait()
+        self.assertEqual(window.current_branch_id, b1.id)
+        self.assertIn(m1.id, window.chat.visible_ids)
+        self.assertNotIn(m2.id, window.chat.visible_ids)
+        self.assertEqual(window.chat.bars[anchor.id].active_child_id, b1.id)
+        self.assertTrue(window.sidebar.items[b1.id].active)
+        self.assertIn("Тропа к маяку", window.header.title_label.text())
+        self.assertEqual(window.header.meta_label.text().split("  ·  ")[0], "1 сообщение")
+
+        # Другая кнопка закрывает прежнюю ветку и открывает новую.
+        chip(b2.id).click()
+        self.wait()
+        self.assertEqual(window.current_branch_id, b2.id)
+        self.assertIn(m2.id, window.chat.visible_ids)
+        self.assertNotIn(m1.id, window.chat.visible_ids)
+        self.assertNotIn(m1.id, window.chat.cards)
+        self.assertEqual(window.chat.bars[anchor.id].active_child_id, b2.id)
+        self.assertTrue(window.sidebar.items[b2.id].active)
+        self.assertFalse(window.sidebar.items[b1.id].active)
+
+        # Боковой список — быстрый переход к любой ветке.
+        item = window.sidebar.items[b3.id]
+        QTest.mouseClick(item, Qt.LeftButton, pos=item.rect().center())
+        self.wait()
+        self.assertEqual(window.current_branch_id, b3.id)
+        self.assertIn(m3.id, window.chat.visible_ids)
+        self.assertNotIn(m2.id, window.chat.visible_ids)
+        self.assertTrue(window.sidebar.items[b3.id].active)
+        self.assertEqual(window.chat.bars[anchor.id].active_child_id, b3.id)
+
+        # Новые ветки появляются в сайдбаре и под своим сообщением.
+        window.select_branch(ROOT_BRANCH_ID)
+        self.wait()
+        extra = self.store.create_branch(anchor.id, "Четвёртая ветка", "#7A5EA8")
+        extra_msg = self.store.add_message(extra.id, self.alice.id, "Новая ветка на лету.")
+        window.refresh(scroll="bottom")
+        self.wait()
+        self.assertIn(extra.id, window.sidebar.items)
+        self.assertEqual(len(window.chat.bars[anchor.id].chips), 4)
+        window.select_branch(extra.id)
+        self.wait()
+        self.assertIn(extra_msg.id, window.chat.visible_ids)
+        self.assertTrue(window.sidebar.items[extra.id].active)
+
+    def test_click_anchor_message_hides_open_branches(self) -> None:
+        anchor, (b1, b2, _b3), (_m1, m2, _m3) = self.add_three_branches()
+        nested = self.store.create_branch(m2.id, "Голос за дверью", "#B44F70")
+        nested_message = self.store.add_message(nested.id, self.alice.id, "Ответ из глубины.")
+        window = self.show_window()
+        window.refresh(scroll="bottom")
+        self.wait()
+
+        # Открываем вложенную ветку кликом по её кнопке.
+        bar = window.chat.bars[anchor.id]
+        next(c for c in bar.chips if c.property("branchId") == b2.id).click()
+        self.wait()
+        nested_bar = window.chat.bars[m2.id]
+        self.assertEqual(len(nested_bar.chips), 1)
+        nested_bar.chips[0].click()
+        self.wait()
+        self.assertEqual(window.current_branch_id, nested.id)
+        self.assertIn(nested_message.id, window.chat.visible_ids)
+        self.assertTrue(window.chat.cards[m2.id].collapsible)
+        self.assertIsNotNone(window.chat.cards[m2.id].collapse_hint.parent())
+
+        # Клик по сообщению-развилке скрывает раскрытые под ним ветки.
+        card = window.chat.cards[m2.id]
+        QTest.mouseClick(card.text_label, Qt.LeftButton)
+        self.wait(100)
+        self.assertEqual(window.current_branch_id, b2.id)
+        self.assertNotIn(nested_message.id, window.chat.visible_ids)
+        self.assertIn(m2.id, window.chat.visible_ids)
+        self.assertEqual(len(window.chat.bars[m2.id].chips), 1)
+        self.assertIsNone(window.chat.bars[m2.id].active_child_id)
+        self.assertFalse(window.chat.cards[m2.id].collapsible)
+        self.assertTrue(window.sidebar.items[b2.id].active)
+
+        # Аналогично для верхней развилки: клик по её тексту закрывает b2.
+        self.assertTrue(window.chat.cards[anchor.id].collapsible)
+        QTest.mouseClick(window.chat.cards[anchor.id].text_label, Qt.LeftButton)
+        self.wait(100)
+        self.assertEqual(window.current_branch_id, ROOT_BRANCH_ID)
+        self.assertNotIn(m2.id, window.chat.visible_ids)
+        self.assertEqual(len(window.chat.bars[anchor.id].chips), 3)
+        self.assertIsNone(window.chat.bars[anchor.id].active_child_id)
+        self.assertTrue(window.sidebar.items[ROOT_BRANCH_ID].active)
+
+    def test_create_branch_from_message_end_to_end_and_first_message(self) -> None:
+        anchor = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Отсюда начнётся новая ветка.")
+        window = self.show_window()
+        window.refresh(scroll="bottom")
+        self.wait()
+
+        def fill_dialog() -> None:
+            dialog = QApplication.activeModalWidget()
+            if isinstance(dialog, BranchDialog):
+                dialog.name_input.setText("Ветка мечты")
+                dialog._set_color("#7A5EA8")
+                dialog.save_button.click()
+
+        def abort_dialog() -> None:
+            dialog = QApplication.activeModalWidget()
+            if isinstance(dialog, QDialog):
+                dialog.reject()
+
+        QTimer.singleShot(90, fill_dialog)
+        QTimer.singleShot(1800, abort_dialog)
+        window.create_branch_from(anchor.id)
+        self.wait(100)
+
+        created = next((b for b in self.store.branches if b.name == "Ветка мечты"), None)
+        self.assertIsNotNone(created)
+        self.assertEqual(created.color, "#7A5EA8")
+        self.assertEqual(window.current_branch_id, created.id)
+        bar = window.chat.bars[anchor.id]
+        self.assertEqual(len(bar.chips), 1)
+        self.assertEqual(bar.chips[0].text(), "Ветка мечты")
+        self.assertEqual(bar.active_child_id, created.id)
+        self.assertIsNotNone(window.chat.empty_branch_hint)
+        self.assertEqual(window.header.meta_label.text().split("  ·  ")[0], "0 сообщений")
+        self.assertTrue(window.sidebar.items[created.id].active)
+        self.assertEqual(self.raw()["branches"][-1]["name"], "Ветка мечты")
+
+        # Первое сообщение превращает пустую ветку в полноценное продолжение.
+        window.composer.set_text("Первое сообщение новой ветки.")
+        window.composer.send_button.click()
+        self.wait(90)
+        first_message = self.store.branch_messages(created.id)[0]
+        self.assertEqual(first_message.parent_id, anchor.id)
+        self.assertEqual(first_message.text, "Первое сообщение новой ветки.")
+        self.assertIn(first_message.id, window.chat.visible_ids)
+        self.assertIsNone(window.chat.empty_branch_hint)
+        current_bar = window.chat.bars[anchor.id]
+        self.assertEqual(current_bar.active_child_id, created.id)
+        self.assertEqual(current_bar.chips[0].property("branchId"), created.id)
+        saved = Store(self.data_dir, seed_if_new=False)
+        self.assertEqual(saved.branch_messages(created.id)[0].parent_id, anchor.id)
+
+    def test_scroll_has_no_blank_tail_and_composer_fills_column(self) -> None:
+        populate_demo(self.store)
+        window = self.show_window(1440, 960)
+        lighthouse = next(b for b in self.store.branches if self.store.branch_depth(b.id) == 1)
+        window.select_branch(lighthouse.id)
+        self.wait(120)
+
+        chat = window.chat
+        bottom = max(
+            [card.geometry().bottom() for card in chat.cards.values()]
+            + [bar.geometry().bottom() for bar in chat.bars.values()]
+        )
+        self.assertLessEqual(abs(chat.content.height() - (bottom + chat.V_MARGIN)), 6)
+        scrollbar = chat.scroll.verticalScrollBar()
+        self.assertGreater(scrollbar.maximum(), 0)
+        self.assertGreater(scrollbar.value(), 0)
+        self.assertEqual(window.composer.card.width(), 900)
+        self.assertGreater(window.composer.card.width(), window.composer.width() * 0.7)
+
+        # При сужении окна карточки, поле ввода и прокрутка пересчитываются.
+        window.resize(1120, 760)
+        self.wait(160)
+        self.assertEqual(window.composer.card.width(), window.composer.width() - 64)
+        bottom = max(
+            [card.geometry().bottom() for card in chat.cards.values()]
+            + [bar.geometry().bottom() for bar in chat.bars.values()]
+        )
+        self.assertLessEqual(abs(chat.content.height() - (bottom + chat.V_MARGIN)), 6)
+        for card in chat.cards.values():
+            self.assertGreaterEqual(card.width(), 500)
+            self.assertLessEqual(card.geometry().right(), chat.content.width())
+        self.assertLessEqual(chat.content.width(), chat.scroll.viewport().width())
+
+    def test_empty_characters_disable_sending_and_offer_creation(self) -> None:
+        for character in list(self.store.characters):
+            self.store.delete_character(character.id)
+        window = self.show_window()
+        self.wait()
+        self.assertIsNone(window.current_author_id)
+        self.assertFalse(window.composer.combo.isEnabled())
+        self.assertFalse(window.composer.send_button.isEnabled())
+        self.assertTrue(window.composer.empty_author_button.isVisible())
+        self.assertFalse(window.composer.context_frame.isVisible())
+        self.assertTrue(window.chat.empty_state.characters_button.isVisible())
+        window.composer.set_text("Не должно отправиться")
+        window.composer.send_button.click()
+        self.wait(30)
+        self.assertEqual(self.store.messages, [])
+        # Текст не теряется, пока пользователь создаёт персонажа.
+        self.assertEqual(window.composer.text(), "Не должно отправиться")
+
+    def test_open_characters_window_refreshes_composer(self) -> None:
+        window = self.show_window()
+        window.open_characters()
+        self.wait()
+        dialog = window._characters_dialog
+        self.assertIsNotNone(dialog)
+        self.widgets.append(dialog)
+        self.assertTrue(dialog.isVisible())
+        self.assertFalse(dialog.isModal())
+        self.assertIs(dialog.parent(), window)
+        self.assertTrue(window.isVisible())
+
+        dialog.new_button.click()
+        self.wait(30)
+        dialog.name_input.setText("Новый голос")
+        dialog.role_input.setText("наблюдатель")
+        dialog._set_color("#4B5B9A")
+        dialog._set_glyph("star")
+        dialog.save_button.click()
+        self.wait(80)
+        new_character = next(c for c in self.store.characters if c.name == "Новый голос")
+        labels = [window.composer.combo.itemText(i) for i in range(window.composer.combo.count())]
+        self.assertIn("Новый голос", labels)
+        self.assertEqual(len(window.sidebar.characters_button.text().split("·")), 2)
+        self.assertIn("3", window.sidebar.characters_button.text())
+
+        dialog._dirty = False
+        dialog.close()
+        self.wait(30)
+        self.assertFalse(dialog.isVisible())
+        self.assertTrue(window.isVisible())
+        self.assertEqual(self.store.get_character(new_character.id).role, "наблюдатель")
+
+    def test_delete_current_branch_with_confirmation_switches_to_parent(self) -> None:
+        anchor, (b1, b2, b3), (m1, _m2, _m3) = self.add_three_branches()
+        nested = self.store.create_branch(m1.id, "Вложенная", "#B44F70")
+        self.store.add_message(nested.id, self.alice.id, "Вложенное сообщение.")
+        window = self.show_window()
+        window.select_branch(nested.id)
+        self.wait()
+        self.assertEqual(window.current_branch_id, nested.id)
+        with patch("branchtalk.main_window.ChoiceDialog.ask", return_value=True):
+            window._delete_branch_with_confirmation(b1.id)
+        self.wait(90)
+        self.assertNotIn(b1.id, window.sidebar.items)
+        self.assertNotIn(nested.id, window.sidebar.items)
+        self.assertEqual({b.id for b in self.store.branches}, {ROOT_BRANCH_ID, b2.id, b3.id})
+        self.assertEqual(window.current_branch_id, ROOT_BRANCH_ID)
+        self.assertTrue(window.sidebar.items[ROOT_BRANCH_ID].active)
+        self.assertEqual(len(window.chat.bars[anchor.id].chips), 2)
+        self.assertEqual(self.raw()["messages"][0]["text"], "Первый корневой тезис.")
+        self.assertNotIn("Вложенное сообщение.", [m["text"] for m in self.raw()["messages"]])
+
+        # Отказ в подтверждении ничего не удаляет.
+        with patch("branchtalk.main_window.ChoiceDialog.ask", return_value=False):
+            window._delete_branch_with_confirmation(b2.id)
+        self.wait(30)
+        self.assertIn(b2.id, window.sidebar.items)
+
+
+class CharacterDialogTests(UITestCase):
+    def _dialog(self) -> CharacterDialog:
+        dialog = CharacterDialog(self.store)
+        self.widgets.append(dialog)
+        dialog.show()
+        self.wait(80)
+        return dialog
+
+    def test_create_validate_update_and_delete_character(self) -> None:
+        dialog = self._dialog()
+        self.assertEqual(dialog._editing_id, self.alice.id)
+        self.assertEqual(set(dialog._rows), {self.alice.id, self.bob.id})
+        self.assertEqual(dialog.preview_name.text(), "Искра")
+        self.assertEqual(dialog.preview_role.text(), "автор идей")
+
+        dialog.new_button.click()
+        self.wait(30)
+        self.assertTrue(dialog._is_new)
+        self.assertIsNone(dialog._editing_id)
+        self.assertFalse(dialog.delete_button.isVisible())
+        self.assertEqual(dialog.save_button.text(), "Создать персонажа")
+
+        dialog.name_input.setText("Новый Герой")
+        dialog.role_input.setText("проводник")
+        dialog._set_color("#4B5B9A")
+        dialog._set_glyph("star")
+        self.wait(20)
+        self.assertEqual(dialog.preview_name.text(), "Новый Герой")
+        self.assertEqual(dialog.preview_role.text(), "проводник")
+        self.assertTrue(dialog._dirty)
+        self.assertIn("несохранённые", dialog.status_label.text())
+
+        changes: list[int] = []
+        dialog.charactersChanged.connect(lambda: changes.append(1))
+        dialog.save_button.click()
+        self.wait(70)
+        created = next(c for c in self.store.characters if c.name == "Новый Герой")
+        self.assertEqual(created.role, "проводник")
+        self.assertEqual(created.color, "#4B5B9A")
+        self.assertEqual(created.glyph, "star")
+        self.assertFalse(dialog._dirty)
+        self.assertEqual(dialog.error_label.text(), "")
+        self.assertIn("Сохранено", dialog.status_label.text())
+        self.assertEqual(len(changes), 1)
+        self.assertIn(created.id, dialog._rows)
+        self.assertEqual(dialog._editing_id, created.id)
+        self.assertTrue(dialog.delete_button.isVisible())
+        raw_character = next(c for c in self.raw()["characters"] if c["id"] == created.id)
+        self.assertEqual(raw_character["glyph"], "star")
+        self.assertEqual(raw_character["color"], "#4B5B9A")
+
+        # Дубликат имени отклоняется, форма остаётся в режиме создания.
+        dialog.new_button.click()
+        self.wait(20)
+        dialog.name_input.setText("искра")
+        dialog.save_button.click()
+        self.wait(40)
+        self.assertTrue(dialog.error_label.isVisible())
+        self.assertIn("уже существует", dialog.error_label.text())
+        self.assertEqual(len(self.store.characters), 3)
+        self.assertIsNone(dialog._editing_id)
+        dialog.name_input.setText("Второй Герой")
+        dialog.role_input.setText("наблюдатель")
+        dialog.save_button.click()
+        self.wait(60)
+        second = next(c for c in self.store.characters if c.name == "Второй Герой")
+
+        # Редактирование обновляет и карточку, и снимок автора в сообщении.
+        message = self.store.add_message(ROOT_BRANCH_ID, created.id, "Я говорю этим голосом.")
+        dialog._request_select(created.id)
+        self.wait(30)
+        self.assertEqual(dialog._editing_id, created.id)
+        self.assertEqual(dialog.name_input.text(), "Новый Герой")
+        dialog.name_input.setText("Обновлённый Герой")
+        dialog.role_input.setText("хранитель")
+        dialog._set_color("#B65B3F")
+        dialog._set_glyph("leaf")
+        dialog.save_button.click()
+        self.wait(70)
+        updated = self.store.get_character(created.id)
+        self.assertEqual(updated.name, "Обновлённый Герой")
+        self.assertEqual(updated.color, "#B65B3F")
+        self.assertEqual(updated.glyph, "leaf")
+        self.assertEqual(self.store.get_message(message.id).author["name"], "Обновлённый Герой")
+        self.assertEqual(self.store.get_message(message.id).author["color"], "#B65B3F")
+        saved_message = self.raw()["messages"][0]
+        self.assertEqual(saved_message["author"]["name"], "Обновлённый Герой")
+        self.assertEqual(saved_message["author"]["glyph"], "leaf")
+        self.assertIn(updated.id, dialog._rows)
+        self.assertEqual(dialog._rows[updated.id].name_label.text(), "Обновлённый Герой")
+        self.assertNotIn("Новый Герой", [row.name_label.text() for row in dialog._rows.values()])
+        self.assertEqual(len(changes), 3)
+
+        # Удаление персонажа не удаляет сообщения.
+        with patch("branchtalk.dialogs.ChoiceDialog.ask", return_value=True) as ask_mock:
+            dialog.delete_button.click()
+        self.wait(80)
+        self.assertTrue(ask_mock.called)
+        self.assertIsNone(self.store.find_character(created.id))
+        self.assertIsNotNone(self.store.find_character(second.id))
+        self.assertEqual(len(self.store.messages), 1)
+        self.assertEqual(self.store.get_message(message.id).author["name"], "Обновлённый Герой")
+        self.assertNotIn(created.id, dialog._rows)
+        self.assertEqual(len(changes), 4)
+        self.assertIn("удалён", dialog.status_label.text())
+
+    def test_cancel_restores_fields_and_new_character_status(self) -> None:
+        dialog = self._dialog()
+        original_name = dialog.name_input.text()
+        dialog.name_input.setText("Временное имя")
+        self.wait(20)
+        self.assertTrue(dialog._dirty)
+        self.assertEqual(dialog.preview_name.text(), "Временное имя")
+        with patch("branchtalk.dialogs.ChoiceDialog.ask", return_value=True) as ask_mock:
+            dialog.cancel_button.click()
+        self.wait(40)
+        self.assertTrue(ask_mock.called)
+        self.assertFalse(dialog._dirty)
+        self.assertEqual(dialog.name_input.text(), original_name)
+        self.assertEqual(dialog.preview_name.text(), original_name)
+        self.assertFalse(dialog.status_label.isVisible())
+
+        dialog.new_button.click()
+        self.wait(30)
+        self.assertTrue(dialog._is_new)
+        self.assertEqual(dialog.name_input.text(), "")
+        self.assertEqual(dialog.form_title.text(), "Новый персонаж")
+        self.assertFalse(dialog._dirty)
+
+
+class BranchDialogTests(UITestCase):
+    def _dialog(self, **kwargs) -> BranchDialog:
+        dialog = BranchDialog(self.store, **kwargs)
+        self.widgets.append(dialog)
+        dialog.show()
+        self.wait(70)
+        return dialog
+
+    def test_create_branch_with_custom_name_and_color(self) -> None:
+        anchor = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Отсюда начнём новую тропу.")
+        dialog = self._dialog(anchor_message_id=anchor.id)
+        self.assertEqual(dialog.mode, "create")
+        self.assertEqual(dialog.name_input.text(), "Ветка 1")
+        self.assertEqual(dialog.anchor_text_label.toolTip(), anchor.text)
+        self.assertFalse(hasattr(dialog, "delete_button"))
+        dialog.name_input.setText("  Новая тропа  ")
+        dialog._set_color("#5E7D4F")
+        dialog.save_button.click()
+        self.wait(60)
+        self.assertEqual(dialog.result(), QDialog.Accepted)
+        self.assertIsNotNone(dialog.result_branch_id)
+        branch = self.store.get_branch(dialog.result_branch_id)
+        self.assertEqual(branch.name, "Новая тропа")
+        self.assertEqual(branch.color, "#5E7D4F")
+        self.assertEqual(branch.anchor_message_id, anchor.id)
+        self.assertEqual(branch.parent_branch_id, ROOT_BRANCH_ID)
+        self.assertEqual(self.raw()["branches"][-1]["name"], "Новая тропа")
+        self.assertEqual(self.raw()["branches"][-1]["color"], "#5E7D4F")
+        reloaded = Store(self.data_dir, seed_if_new=False)
+        self.assertEqual(reloaded.get_branch(branch.id).name, "Новая тропа")
+
+    def test_duplicate_or_empty_branch_name_shows_error(self) -> None:
+        anchor = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Развилка.")
+        self.store.create_branch(anchor.id, "Занятое имя", "#3F7C85")
+        dialog = self._dialog(anchor_message_id=anchor.id)
+        dialog.name_input.setText("  занятое   имя ")
+        dialog.save_button.click()
+        self.wait(40)
+        self.assertTrue(dialog.error_label.isVisible())
+        self.assertIn("уже существует", dialog.error_label.text())
+        self.assertNotEqual(dialog.result(), QDialog.Accepted)
+        self.assertEqual(len(self.store.branches), 2)
+        dialog.name_input.setText("   ")
+        dialog.save_button.click()
+        self.wait(30)
+        self.assertTrue(dialog.error_label.isVisible())
+        self.assertIn("Заполните", dialog.error_label.text())
+        self.assertEqual(len(self.store.branches), 2)
+
+    def test_edit_root_and_regular_branch_and_request_delete(self) -> None:
+        anchor = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Развилка.")
+        branch = self.store.create_branch(anchor.id, "Старое имя", "#3F7C85")
+        dialog = self._dialog(branch_id=branch.id)
+        self.assertEqual(dialog.mode, "edit")
+        self.assertEqual(dialog.name_input.text(), "Старое имя")
+        self.assertFalse(dialog.delete_button.isHidden())
+        dialog.name_input.setText("Новое имя")
+        dialog._set_color("#B44F70")
+        dialog.save_button.click()
+        self.wait(60)
+        self.assertEqual(dialog.result(), QDialog.Accepted)
+        updated = self.store.get_branch(branch.id)
+        self.assertEqual(updated.name, "Новое имя")
+        self.assertEqual(updated.color, "#B44F70")
+        self.assertEqual(self.raw()["branches"][-1]["name"], "Новое имя")
+
+        delete_dialog = self._dialog(branch_id=branch.id)
+        delete_dialog.delete_button.click()
+        self.wait(30)
+        self.assertTrue(delete_dialog.requested_delete)
+        self.assertEqual(delete_dialog.result(), QDialog.Accepted)
+        self.assertEqual(self.store.get_branch(branch.id).name, "Новое имя")
+
+        root_dialog = self._dialog(branch_id=ROOT_BRANCH_ID)
+        self.assertEqual(root_dialog.name_input.text(), "Основная ветка")
+        self.assertFalse(hasattr(root_dialog, "delete_button"))
+        root_dialog.name_input.setText("У костра")
+        root_dialog._set_color("#2F5D50")
+        root_dialog.save_button.click()
+        self.wait(60)
+        self.assertEqual(root_dialog.result(), QDialog.Accepted)
+        self.assertEqual(self.store.get_branch(ROOT_BRANCH_ID).name, "У костра")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,359 @@
+"""Главное окно «Ветви» и связывание всех компонентов."""
+
+from __future__ import annotations
+
+from typing import Optional
+
+from PyQt5.QtCore import QPoint, QTimer
+from PyQt5.QtWidgets import (
+    QDialog,
+    QHBoxLayout,
+    QMainWindow,
+    QMenu,
+    QVBoxLayout,
+    QWidget,
+)
+
+from . import theme
+from .chat import ChatView
+from .composer import ComposerPanel
+from .dialogs import BranchDialog, CharacterDialog, ChoiceDialog
+from .icons import app_icon, svg_icon
+from .sidebar import HeaderBar, SidebarPanel
+from .storage import ROOT_BRANCH_ID, StoreError
+from .utils import plural_text
+from .widgets import Toast
+
+
+class MainWindow(QMainWindow):
+    def __init__(self, store, parent: Optional[QWidget] = None):
+        super().__init__(parent)
+        self.store = store
+        self.current_branch_id: str = ROOT_BRANCH_ID
+        self.current_author_id: Optional[str] = (
+            store.characters[0].id if store.characters else None
+        )
+        self._characters_dialog: Optional[CharacterDialog] = None
+
+        self.setWindowTitle("Ветвь — ветвящиеся диалоги")
+        self.setWindowIcon(app_icon())
+        self.resize(1440, 920)
+        self.setMinimumSize(1120, 720)
+        self._build_ui()
+        self._connect_signals()
+        self.refresh(scroll="bottom")
+        QTimer.singleShot(0, self._initial_focus)
+
+    # ------------------------------------------------------------------ сборка
+    def _build_ui(self) -> None:
+        central = QWidget(self)
+        central.setObjectName("appRoot")
+        root_layout = QHBoxLayout(central)
+        root_layout.setContentsMargins(0, 0, 0, 0)
+        root_layout.setSpacing(0)
+
+        self.sidebar = SidebarPanel(central)
+        root_layout.addWidget(self.sidebar)
+
+        self.main_area = QWidget(central)
+        self.main_area.setObjectName("mainArea")
+        main_layout = QVBoxLayout(self.main_area)
+        main_layout.setContentsMargins(0, 0, 0, 0)
+        main_layout.setSpacing(0)
+
+        self.header = HeaderBar(self.main_area)
+        main_layout.addWidget(self.header)
+        self.chat = ChatView(self.main_area)
+        main_layout.addWidget(self.chat, 1)
+        self.composer = ComposerPanel(self.main_area)
+        main_layout.addWidget(self.composer)
+        root_layout.addWidget(self.main_area, 1)
+
+        self.setCentralWidget(central)
+        self.toast = Toast(central)
+        self.sidebar.set_data_path(str(self.store.path))
+
+    def _connect_signals(self) -> None:
+        self.sidebar.branchSelected.connect(self.select_branch)
+        self.sidebar.branchMenuRequested.connect(self.show_branch_menu)
+        self.sidebar.charactersRequested.connect(self.open_characters)
+        self.header.editRequested.connect(self.edit_branch)
+        self.header.charactersRequested.connect(self.open_characters)
+
+        self.chat.branchChipRequested.connect(self.select_branch)
+        self.chat.collapseRequested.connect(self.collapse_at_message)
+        self.chat.branchRequested.connect(self.create_branch_from)
+        self.chat.saveEditRequested.connect(self.save_message_edit)
+        self.chat.copied.connect(
+            lambda _message_id: self.show_toast(
+                "Текст сообщения скопирован", icon_name="copy"
+            )
+        )
+        self.chat.charactersRequested.connect(self.open_characters)
+        self.chat.composeRequested.connect(self.composer.focus_input)
+
+        self.composer.sendRequested.connect(self.send_message)
+        self.composer.charactersRequested.connect(self.open_characters)
+        self.composer.authorChanged.connect(self._remember_author)
+
+    # ------------------------------------------------------------------ обновление
+    def refresh(self, *, scroll: str = "keep", anchor_id: Optional[str] = None) -> None:
+        try:
+            branch = self.store.get_branch(self.current_branch_id)
+        except StoreError:
+            self.current_branch_id = ROOT_BRANCH_ID
+            branch = self.store.get_branch(ROOT_BRANCH_ID)
+
+        if self.store.find_character(self.current_author_id) is None:
+            self.current_author_id = self.store.characters[0].id if self.store.characters else None
+
+        selected_author = self.composer.set_context(
+            branch, self.store.characters, self.current_author_id
+        )
+        self.current_author_id = selected_author
+
+        self.header.set_branch(branch, self.store.message_count(branch.id), len(self.store.branches))
+        self.sidebar.set_state(self.store, self.current_branch_id)
+        self.sidebar.set_characters_count(len(self.store.characters))
+        self.sidebar.set_data_path(str(self.store.path))
+        self.chat.render(
+            self.store,
+            self.current_branch_id,
+            scroll=scroll,
+            anchor_id=anchor_id,
+        )
+        if self.toast.isVisible():
+            self._position_toast()
+
+    def _initial_focus(self) -> None:
+        if self.store.characters:
+            self.composer.focus_input()
+
+    def _remember_author(self, author_id: str) -> None:
+        if self.store.find_character(author_id) is not None:
+            self.current_author_id = author_id
+
+    # ------------------------------------------------------------------ навигация по веткам
+    def select_branch(self, branch_id: str) -> None:
+        try:
+            self.store.get_branch(branch_id)
+        except StoreError:
+            return
+        self.current_branch_id = branch_id
+        self.refresh(scroll="bottom")
+        if self.store.characters:
+            self.composer.focus_input()
+
+    def collapse_at_message(self, message_id: str) -> None:
+        """Клик по сообщению-развилке скрывает раскрытые под ним ветки."""
+        try:
+            message = self.store.get_message(message_id)
+        except StoreError:
+            return
+        _visible, active_children = self.store.visible_chain(self.current_branch_id)
+        if message_id not in active_children:
+            return
+        self.current_branch_id = message.branch_id
+        self.refresh(scroll="anchor", anchor_id=message_id)
+        if self.store.characters:
+            self.composer.focus_input()
+
+    # ------------------------------------------------------------------ отправка и редактирование
+    def send_message(self) -> None:
+        text = self.composer.text()
+        if not text:
+            self.composer.focus_input()
+            return
+        if self.current_author_id is None or self.store.find_character(self.current_author_id) is None:
+            self.show_toast("Сначала создайте персонажа", icon_name="info")
+            self.open_characters()
+            return
+        try:
+            self.store.add_message(self.current_branch_id, self.current_author_id, text)
+        except StoreError as exc:
+            self.show_toast(str(exc), icon_name="warning")
+            self.composer.focus_input()
+            return
+        except OSError:
+            self.show_toast(
+                "Не удалось сохранить сообщение на диск. Проверьте доступ к папке данных.",
+                icon_name="warning",
+            )
+            return
+        self.composer.clear()
+        self.refresh(scroll="bottom")
+        self.composer.focus_input()
+        self.show_toast("Сообщение отправлено и сохранено")
+
+    def save_message_edit(self, message_id: str, new_text: str) -> None:
+        try:
+            self.store.edit_message(message_id, new_text)
+        except StoreError as exc:
+            self.show_toast(str(exc), icon_name="warning")
+            return
+        except OSError:
+            self.show_toast(
+                "Не удалось сохранить изменение на диск. Проверьте доступ к папке данных.",
+                icon_name="warning",
+            )
+            return
+        self.refresh(scroll="keep")
+        self.show_toast("Изменения сохранены")
+
+    # ------------------------------------------------------------------ ветки
+    def create_branch_from(self, message_id: str) -> None:
+        try:
+            dialog = BranchDialog(self.store, anchor_message_id=message_id, parent=self)
+        except StoreError as exc:
+            self.show_toast(str(exc), icon_name="warning")
+            return
+        if dialog.exec_() != QDialog.Accepted or not dialog.result_branch_id:
+            return
+        self.current_branch_id = dialog.result_branch_id
+        self.refresh(scroll="bottom")
+        self.show_toast("Ветка создана и сохранена")
+        if self.store.characters:
+            self.composer.focus_input()
+
+    def edit_branch(self, branch_id: str) -> None:
+        try:
+            self.store.get_branch(branch_id)
+            dialog = BranchDialog(self.store, branch_id=branch_id, parent=self)
+        except StoreError as exc:
+            self.show_toast(str(exc), icon_name="warning")
+            return
+        if dialog.exec_() != QDialog.Accepted:
+            return
+        if dialog.requested_delete:
+            self._delete_branch_with_confirmation(branch_id)
+            return
+        self.refresh(scroll="keep")
+        self.show_toast("Ветка сохранена")
+
+    def show_branch_menu(self, branch_id: str, global_position: QPoint) -> None:
+        try:
+            branch = self.store.get_branch(branch_id)
+        except StoreError:
+            return
+        menu = QMenu(self)
+        edit_action = menu.addAction(svg_icon("edit", theme.INK_SOFT, 15), "Настроить ветку…")
+        delete_action = None
+        if branch.id != ROOT_BRANCH_ID:
+            menu.addSeparator()
+            delete_action = menu.addAction(
+                svg_icon("trash", theme.DANGER, 15), "Удалить ветку"
+            )
+        chosen = menu.exec_(global_position)
+        if chosen is edit_action:
+            self.edit_branch(branch_id)
+        elif delete_action is not None and chosen is delete_action:
+            self._delete_branch_with_confirmation(branch_id)
+
+    def _subtree_ids(self, branch_id: str) -> set[str]:
+        result: set[str] = set()
+        stack = [branch_id]
+        while stack:
+            current = stack.pop()
+            if current in result:
+                continue
+            result.add(current)
+            stack.extend(b.id for b in self.store.branches if b.parent_branch_id == current)
+        return result
+
+    def _delete_branch_with_confirmation(self, branch_id: str) -> None:
+        try:
+            branch = self.store.get_branch(branch_id)
+        except StoreError:
+            return
+        if branch.id == ROOT_BRANCH_ID:
+            self.show_toast("Основную ветку удалить нельзя", icon_name="info")
+            return
+        branch_count, message_count = self.store.deletion_stats(branch_id)
+        messages_text = plural_text(message_count, "сообщение", "сообщения", "сообщений")
+        if branch_count > 1:
+            text = (
+                f"Ветка «{branch.name}» и вложенные в неё ветки ({branch_count} всего) "
+                f"будут удалены вместе с сообщениями: {messages_text}. "
+                "Это действие нельзя отменить."
+            )
+        else:
+            text = (
+                f"Ветка «{branch.name}» будет удалена вместе с сообщениями: {messages_text}. "
+                "Это действие нельзя отменить."
+            )
+        confirmed = ChoiceDialog.ask(
+            self,
+            "Удалить ветку?",
+            text,
+            confirm_text="Удалить ветку",
+            cancel_text="Отмена",
+            icon_name="trash",
+            danger=True,
+        )
+        if not confirmed:
+            return
+        subtree = self._subtree_ids(branch_id)
+        parent_id = branch.parent_branch_id or ROOT_BRANCH_ID
+        was_inside = self.current_branch_id in subtree
+        try:
+            removed_branches, removed_messages = self.store.delete_branch(branch_id)
+        except StoreError as exc:
+            self.show_toast(str(exc), icon_name="warning")
+            return
+        except OSError:
+            self.show_toast(
+                "Не удалось удалить ветку: данные не записались на диск.",
+                icon_name="warning",
+            )
+            return
+        if was_inside:
+            self.current_branch_id = parent_id
+        self.refresh(scroll="bottom" if was_inside else "keep")
+        self.show_toast(
+            f"Удалено: {plural_text(removed_branches, 'ветка', 'ветки', 'веток')}, "
+            f"{plural_text(removed_messages, 'сообщение', 'сообщения', 'сообщений')}"
+        )
+
+    # ------------------------------------------------------------------ персонажи
+    def open_characters(self) -> None:
+        if self._characters_dialog is None:
+            dialog = CharacterDialog(self.store, self)
+            dialog.charactersChanged.connect(self._on_characters_changed)
+            self._characters_dialog = dialog
+        self._characters_dialog.show()
+        self._characters_dialog.raise_()
+        self._characters_dialog.activateWindow()
+
+    def _on_characters_changed(self) -> None:
+        if self.store.find_character(self.current_author_id) is None:
+            self.current_author_id = self.store.characters[0].id if self.store.characters else None
+        self.refresh(scroll="keep")
+
+    # ------------------------------------------------------------------ уведомления и окно
+    def show_toast(self, text: str, *, icon_name: str = "check-circle") -> None:
+        self.toast.show_message(text, icon_name=icon_name)
+        self.toast.adjustSize()
+        self._position_toast()
+
+    def _position_toast(self) -> None:
+        if not self.toast.isVisible():
+            return
+        central = self.centralWidget()
+        self.toast.adjustSize()
+        composer_top = self.composer.mapTo(central, QPoint(0, 0)).y()
+        x = (central.width() - self.toast.width()) // 2
+        y = composer_top - self.toast.height() - 14
+        self.toast.move(max(16, x), max(16, y))
+        self.toast.raise_()
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        if self.toast.isVisible():
+            self._position_toast()
+
+    def closeEvent(self, event) -> None:  # noqa: N802
+        if self._characters_dialog is not None and self._characters_dialog.isVisible():
+            if not self._characters_dialog.close():
+                event.ignore()
+                return
+        super().closeEvent(event)

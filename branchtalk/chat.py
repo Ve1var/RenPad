@@ -1,0 +1,505 @@
+"""Лента сообщений: карточки, кнопки веток, пустые состояния и скролл."""
+
+from __future__ import annotations
+
+from typing import Optional
+
+from PyQt5.QtCore import (
+    QEvent,
+    QPointF,
+    QRectF,
+    QSize,
+    Qt,
+    QTimer,
+    pyqtSignal,
+)
+from PyQt5.QtGui import (
+    QBrush,
+    QColor,
+    QFont,
+    QLinearGradient,
+    QPainter,
+    QPainterPath,
+    QPen,
+    QRadialGradient,
+)
+from PyQt5.QtWidgets import (
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QLayout,
+    QPushButton,
+    QScrollArea,
+    QSizePolicy,
+    QVBoxLayout,
+    QWidget,
+)
+
+from . import theme
+from .icons import draw_icon, svg_icon
+from .storage import ROOT_BRANCH_ID
+from .widgets import BranchBar, ElidedLabel, MessageCard, VectorIcon
+
+
+class ChatContent(QWidget):
+    """Контейнер ленты с точной высотой по ширине.
+
+    Обычный QVBoxLayout завышает минимальную высоту из-за переноса текста в
+    QLabel: в результате под последним сообщением появляется пустое поле.
+    Здесь высота считается через heightForWidth, поэтому прокрутка заканчивается
+    ровно там, где заканчивается содержимое.
+    """
+
+    def __init__(self, chat_view: "ChatView"):
+        super().__init__()
+        self._chat_view = chat_view
+        self.setObjectName("chatContent")
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
+
+    def _accurate_height(self) -> int:
+        width = max(320, self.width())
+        height = self._chat_view.content_layout.heightForWidth(width)
+        if height < 0:
+            height = self._chat_view.content_layout.sizeHint().height()
+        return max(1, height)
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        return QSize(self.width(), self._accurate_height())
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        return QSize(0, self._accurate_height())
+
+
+class NumberBadge(QWidget):
+    def __init__(self, number: int, color: str, parent: Optional[QWidget] = None):
+        super().__init__(parent)
+        self.number = number
+        self.color = color
+        self.setFixedSize(28, 28)
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing, True)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor(theme.tint(self.color, 0.84)))
+        painter.drawEllipse(QRectF(0.5, 0.5, 27, 27))
+        painter.setFont(theme.make_font(12, QFont.Bold))
+        painter.setPen(QColor(self.color))
+        painter.drawText(self.rect(), int(Qt.AlignCenter), str(self.number))
+        painter.end()
+
+
+class EmptyIllustration(QWidget):
+    def __init__(self, parent: Optional[QWidget] = None):
+        super().__init__(parent)
+        self.setFixedSize(90, 90)
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing, True)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor("#F1E4C5"))
+        painter.drawEllipse(QRectF(3, 3, 84, 84))
+        painter.setBrush(QColor("#E9F0EA"))
+        painter.drawEllipse(QRectF(13, 13, 64, 64))
+        draw_icon(
+            painter,
+            "branch",
+            QRectF(27, 27, 38, 38),
+            theme.PINE,
+            stroke_width=1.65,
+        )
+        painter.setPen(QPen(QColor(theme.CORAL), 1.5))
+        painter.setBrush(Qt.NoBrush)
+        painter.drawEllipse(QRectF(66, 13, 8, 8))
+        draw_icon(painter, "leaf", QRectF(9, 62, 19, 19), "#7B936A", stroke_width=1.8)
+        painter.end()
+
+
+class StepBlock(QWidget):
+    def __init__(self, number: int, title: str, text: str, color: str, parent: Optional[QWidget] = None):
+        super().__init__(parent)
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(5)
+        top = QHBoxLayout()
+        top.setSpacing(8)
+        top.addWidget(NumberBadge(number, color), 0, Qt.AlignVCenter)
+        title_label = QLabel(title)
+        title_label.setObjectName("emptyStepTitle")
+        title_label.setFont(theme.make_font(12, QFont.Bold))
+        title_label.setWordWrap(True)
+        top.addWidget(title_label, 1, Qt.AlignVCenter)
+        layout.addLayout(top)
+        text_label = QLabel(text)
+        text_label.setObjectName("emptyStepText")
+        text_label.setFont(theme.make_font(11))
+        text_label.setWordWrap(True)
+        text_label.setAlignment(Qt.AlignLeft | Qt.AlignTop)
+        layout.addWidget(text_label)
+        layout.addStretch(1)
+
+
+class EmptyState(QWidget):
+    charactersRequested = pyqtSignal()
+    composeRequested = pyqtSignal()
+
+    def __init__(self, parent: Optional[QWidget] = None):
+        super().__init__(parent)
+        self.setObjectName("emptyState")
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Minimum)
+        self._build_ui()
+
+    def _build_ui(self) -> None:
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(38, 28, 38, 30)
+        layout.setSpacing(9)
+        layout.addWidget(EmptyIllustration(), 0, Qt.AlignHCenter)
+        layout.addSpacing(2)
+        title = QLabel("Здесь начинается ваша история")
+        title.setObjectName("emptyStateTitle")
+        title.setFont(theme.make_font(29, QFont.Bold, serif=True))
+        title.setAlignment(Qt.AlignCenter)
+        title.setWordWrap(True)
+        layout.addWidget(title)
+        subtitle = QLabel(
+            "Напишите первое сообщение, создайте персонажей и продолжайте разговор "
+            "в новых ветках — у каждой будет своё название и цвет."
+        )
+        subtitle.setObjectName("emptyStateText")
+        subtitle.setFont(theme.make_font(14))
+        subtitle.setAlignment(Qt.AlignCenter)
+        subtitle.setWordWrap(True)
+        layout.addWidget(subtitle, 0, Qt.AlignHCenter)
+        layout.addSpacing(10)
+
+        steps = QHBoxLayout()
+        steps.setSpacing(22)
+        steps.addWidget(
+            StepBlock(
+                1,
+                "Выберите голос",
+                "Создайте персонажа или возьмите готового.",
+                theme.PINE,
+            ),
+            1,
+        )
+        steps.addWidget(
+            StepBlock(
+                2,
+                "Напишите сообщение",
+                "Оно сохранится сразу после отправки.",
+                "#A87427",
+            ),
+            1,
+        )
+        steps.addWidget(
+            StepBlock(
+                3,
+                "Разветвите историю",
+                "Нажмите «Ветка» под любым сообщением.",
+                "#A95A4B",
+            ),
+            1,
+        )
+        layout.addLayout(steps)
+        layout.addSpacing(10)
+
+        actions = QHBoxLayout()
+        actions.setSpacing(10)
+        actions.addStretch(1)
+        self.characters_button = QPushButton("Создать персонажа")
+        self.characters_button.setObjectName("primaryButton")
+        self.characters_button.setIcon(svg_icon("users", "#FFFDF8", 17))
+        self.characters_button.setIconSize(QSize(17, 17))
+        self.characters_button.setCursor(Qt.PointingHandCursor)
+        self.characters_button.setMinimumHeight(42)
+        self.characters_button.clicked.connect(self.charactersRequested.emit)
+        self.compose_button = QPushButton("Написать сообщение")
+        self.compose_button.setObjectName("secondaryButton")
+        self.compose_button.setIcon(svg_icon("message", theme.INK_SOFT, 17))
+        self.compose_button.setIconSize(QSize(17, 17))
+        self.compose_button.setCursor(Qt.PointingHandCursor)
+        self.compose_button.setMinimumHeight(42)
+        self.compose_button.clicked.connect(self.composeRequested.emit)
+        actions.addWidget(self.characters_button)
+        actions.addWidget(self.compose_button)
+        actions.addStretch(1)
+        layout.addLayout(actions)
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing, True)
+        rect = QRectF(self.rect()).adjusted(1, 1, -1, -3)
+        path = QPainterPath()
+        path.addRoundedRect(rect, 22, 22)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor(31, 43, 38, 14))
+        painter.drawPath(path.translated(0, 2))
+        gradient = QLinearGradient(rect.topLeft(), rect.bottomRight())
+        gradient.setColorAt(0.0, QColor("#FFFDF9"))
+        gradient.setColorAt(1.0, QColor("#FBF7EF"))
+        painter.fillPath(path, QBrush(gradient))
+        painter.setPen(QPen(QColor("#E4DACB"), 1.0))
+        painter.setBrush(Qt.NoBrush)
+        painter.drawPath(path)
+        painter.end()
+
+
+class LeafBadge(QWidget):
+    def __init__(self, color: str, parent: Optional[QWidget] = None):
+        super().__init__(parent)
+        self.color = color
+        self.setFixedSize(42, 42)
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing, True)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor(theme.tint(self.color, 0.82)))
+        painter.drawEllipse(QRectF(0.5, 0.5, 41, 41))
+        draw_icon(
+            painter,
+            "leaf",
+            QRectF(11, 11, 20, 20),
+            theme.mix(self.color, theme.INK, 0.25),
+            stroke_width=1.8,
+        )
+        painter.end()
+
+
+class EmptyBranchHint(QWidget):
+    def __init__(self, branch, parent: Optional[QWidget] = None):
+        super().__init__(parent)
+        self.branch = branch
+        self.setObjectName("emptyBranchHint")
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Minimum)
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(18, 14, 18, 14)
+        layout.setSpacing(12)
+
+        layout.addWidget(LeafBadge(branch.color, self), 0, Qt.AlignVCenter)
+
+        text_column = QVBoxLayout()
+        text_column.setSpacing(2)
+        title = ElidedLabel(
+            f"Ветка «{branch.name}» пока пуста",
+            color=theme.INK,
+            font=theme.make_font(15, QFont.DemiBold),
+            parent=self,
+        )
+        title.setObjectName("emptyBranchTitleWidget")
+        title.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.title_label = title
+        body = QLabel("Напишите первое сообщение в поле ниже — оно начнёт эту ветку.")
+        body.setObjectName("emptyBranchText")
+        body.setFont(theme.make_font(12))
+        body.setWordWrap(True)
+        text_column.addWidget(title)
+        text_column.addWidget(body)
+        layout.addLayout(text_column, 1)
+
+        arrow = VectorIcon("arrow-down", theme.mix(branch.color, theme.INK, 0.25), 18)
+        layout.addWidget(arrow, 0, Qt.AlignVCenter)
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing, True)
+        rect = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+        path = QPainterPath()
+        path.addRoundedRect(rect, 16, 16)
+        painter.fillPath(path, QColor(theme.tint(self.branch.color, 0.93)))
+        pen = QPen(QColor(theme.mix(self.branch.color, "#FFFFFF", 0.38)), 1.2, Qt.DashLine)
+        pen.setDashPattern([4.0, 3.0])
+        painter.setPen(pen)
+        painter.setBrush(Qt.NoBrush)
+        painter.drawPath(path)
+        painter.end()
+
+
+class ChatView(QWidget):
+    branchChipRequested = pyqtSignal(str)
+    collapseRequested = pyqtSignal(str)
+    branchRequested = pyqtSignal(str)
+    saveEditRequested = pyqtSignal(str, str)
+    copied = pyqtSignal(str)
+    charactersRequested = pyqtSignal()
+    composeRequested = pyqtSignal()
+
+    CONTENT_MAX_WIDTH = 900
+    H_MARGIN_MIN = 30
+    V_MARGIN = 26
+
+    def __init__(self, parent: Optional[QWidget] = None):
+        super().__init__(parent)
+        self.setObjectName("chatCanvas")
+        self.setAttribute(Qt.WA_StyledBackground, False)
+        self.cards: dict[str, MessageCard] = {}
+        self.bars: dict[str, BranchBar] = {}
+        self.visible_ids: list[str] = []
+        self.empty_state: Optional[EmptyState] = None
+        self.empty_branch_hint: Optional[EmptyBranchHint] = None
+        self._pending_scroll: Optional[tuple[str, int, Optional[str]]] = None
+        self._build_ui()
+
+    def _build_ui(self) -> None:
+        base = QVBoxLayout(self)
+        base.setContentsMargins(0, 0, 0, 0)
+        base.setSpacing(0)
+
+        self.scroll = QScrollArea(self)
+        self.scroll.setObjectName("chatScroll")
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setFrameShape(QFrame.NoFrame)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        self.scroll.setAttribute(Qt.WA_TranslucentBackground, True)
+        self.scroll.viewport().setAutoFillBackground(False)
+        self.scroll.setStyleSheet(
+            "QScrollArea#chatScroll { background: transparent; border: none; }"
+        )
+
+        self.content = ChatContent(self)
+        self.content_layout = QVBoxLayout(self.content)
+        self.content_layout.setContentsMargins(
+            self.H_MARGIN_MIN, self.V_MARGIN, self.H_MARGIN_MIN, self.V_MARGIN
+        )
+        self.content_layout.setSpacing(10)
+        self.content_layout.setSizeConstraint(QLayout.SetNoConstraint)
+        self.scroll.setWidget(self.content)
+        base.addWidget(self.scroll)
+        self.scroll.viewport().installEventFilter(self)
+
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802
+        if watched is self.scroll.viewport() and event.type() == QEvent.Resize:
+            QTimer.singleShot(0, self._update_content_margins)
+        return super().eventFilter(watched, event)
+
+    def _update_content_margins(self) -> None:
+        viewport_width = self.scroll.viewport().width()
+        side = max(self.H_MARGIN_MIN, (viewport_width - self.CONTENT_MAX_WIDTH) // 2)
+        margins = self.content_layout.contentsMargins()
+        if margins.left() != side or margins.right() != side:
+            self.content_layout.setContentsMargins(side, self.V_MARGIN, side, self.V_MARGIN)
+            self.content.updateGeometry()
+
+    def _clear(self) -> None:
+        while self.content_layout.count():
+            item = self.content_layout.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                widget.hide()
+                widget.setParent(None)
+                widget.deleteLater()
+        self.cards.clear()
+        self.bars.clear()
+        self.visible_ids.clear()
+        self.empty_state = None
+        self.empty_branch_hint = None
+
+    def render(
+        self,
+        store,
+        current_branch_id: str,
+        *,
+        scroll: str = "bottom",
+        anchor_id: Optional[str] = None,
+    ) -> None:
+        old_value = self.scroll.verticalScrollBar().value()
+        self._clear()
+        current_branch = store.get_branch(current_branch_id)
+        visible, active_children = store.visible_chain(current_branch_id)
+
+        if not visible:
+            state = EmptyState()
+            state.charactersRequested.connect(self.charactersRequested.emit)
+            state.composeRequested.connect(self.composeRequested.emit)
+            self.empty_state = state
+            self.content_layout.addWidget(state)
+        else:
+            for message in visible:
+                self.visible_ids.append(message.id)
+                children = store.branches_at(message.id)
+                open_child = active_children.get(message.id)
+                card = MessageCard(message, collapsible=open_child is not None)
+                card.collapseRequested.connect(self.collapseRequested.emit)
+                card.branchRequested.connect(self.branchRequested.emit)
+                card.saveEditRequested.connect(self.saveEditRequested.emit)
+                card.copied.connect(self.copied.emit)
+                self.content_layout.addWidget(card)
+                self.cards[message.id] = card
+                if children:
+                    bar = BranchBar(message.id, children, open_child)
+                    bar.branchClicked.connect(self.branchChipRequested.emit)
+                    self.content_layout.addWidget(bar)
+                    self.bars[message.id] = bar
+
+            if (
+                current_branch.id != ROOT_BRANCH_ID
+                and store.message_count(current_branch.id) == 0
+            ):
+                hint = EmptyBranchHint(current_branch)
+                self.empty_branch_hint = hint
+                self.content_layout.addWidget(hint)
+
+        self.content_layout.addStretch(1)
+        self.content.updateGeometry()
+        self._update_content_margins()
+        self._pending_scroll = (scroll, old_value, anchor_id)
+        QTimer.singleShot(0, self._apply_scroll)
+        QTimer.singleShot(40, self._apply_scroll)
+
+    def _apply_scroll(self) -> None:
+        if self._pending_scroll is None:
+            return
+        mode, old_value, anchor_id = self._pending_scroll
+        bar = self.scroll.verticalScrollBar()
+        if mode == "bottom":
+            bar.setValue(bar.maximum())
+        elif mode == "anchor" and anchor_id in self.cards:
+            card = self.cards[anchor_id]
+            # Карточки лежат напрямую в content, поэтому достаточно их позиции.
+            # (mapFrom на только что перестроенном контенте нестабилен в PyQt5.)
+            top = card.pos().y()
+            bar.setValue(max(0, min(bar.maximum(), top - 18)))
+        else:
+            bar.setValue(min(old_value, bar.maximum()))
+
+    def scroll_to_bottom(self) -> None:
+        self._pending_scroll = ("bottom", 0, None)
+        QTimer.singleShot(0, self._apply_scroll)
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing, True)
+        painter.fillRect(self.rect(), QColor(theme.BG))
+
+        width, height = self.width(), self.height()
+        # Мягкие цветовые пятна на бумажном фоне — тоже векторная графика.
+        top_halo = QRadialGradient(QPointF(width - 50, 10), 320)
+        top_halo.setColorAt(0.0, QColor(226, 191, 118, 30))
+        top_halo.setColorAt(1.0, QColor(226, 191, 118, 0))
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QBrush(top_halo))
+        painter.drawEllipse(QPointF(width - 50, 10), 320, 320)
+
+        bottom_halo = QRadialGradient(QPointF(30, height - 30), 300)
+        bottom_halo.setColorAt(0.0, QColor(47, 93, 80, 18))
+        bottom_halo.setColorAt(1.0, QColor(47, 93, 80, 0))
+        painter.setBrush(QBrush(bottom_halo))
+        painter.drawEllipse(QPointF(30, height - 30), 300, 300)
+
+        # Едва заметная сетка из точек.
+        painter.setBrush(QColor(31, 43, 38, 20))
+        step = 30
+        for y in range(18, height, step):
+            for x in range(18, width, step):
+                painter.drawEllipse(QPointF(x, y), 1.1, 1.1)
+        painter.end()
