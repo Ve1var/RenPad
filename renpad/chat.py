@@ -391,6 +391,7 @@ class ChatView(QWidget):
     collapseRequested = pyqtSignal(str)
     branchRequested = pyqtSignal(str)
     saveEditRequested = pyqtSignal(str, str)
+    deleteRequested = pyqtSignal(str)
     copied = pyqtSignal(str)
     charactersRequested = pyqtSignal()
     composeRequested = pyqtSignal()
@@ -496,6 +497,7 @@ class ChatView(QWidget):
                 card.collapseRequested.connect(self.collapseRequested.emit)
                 card.branchRequested.connect(self.branchRequested.emit)
                 card.saveEditRequested.connect(self.saveEditRequested.emit)
+                card.deleteRequested.connect(self.deleteRequested.emit)
                 card.copied.connect(self.copied.emit)
                 self.content_layout.addWidget(card)
                 self.cards[message.id] = card

@@ -1,7 +1,7 @@
 # License file index
 
 This folder contains the license texts and notices that accompany the RenPad
-1.1.1 portable Windows build. Keep the folder intact when redistributing the
+1.1.2 portable Windows build. Keep the folder intact when redistributing the
 ZIP.
 
 | File | Component / purpose |

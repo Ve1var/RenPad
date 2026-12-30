@@ -50,6 +50,14 @@ class RpyExportTestCase(unittest.TestCase):
     def _jumps(self, text: str) -> list[str]:
         return re.findall(r"^\s+jump ([A-Za-z_][A-Za-z0-9_]*)$", text, re.MULTILINE)
 
+    def _block(self, text: str, label: str) -> str:
+        """Body of one label up to the next branch comment or label."""
+        body = text.split(f"label {label}:\n", 1)[1]
+        for marker in ("\n# Ветка:", "\nlabel "):
+            if marker in body:
+                body = body.split(marker, 1)[0]
+        return body
+
     def _assert_script_is_consistent(self, text: str) -> None:
         labels = self._labels(text)
         self.assertEqual(len(labels), len(set(labels)), "метки не должны повторяться")
@@ -251,8 +259,8 @@ class RpyExportTestCase(unittest.TestCase):
         self.assertNotIn("Продолжить", root_block)
         self.assertIn('        "Парк":\n            jump renpad_branch_1', root_block)
         self.assertIn('        "Кафе":\n            jump renpad_branch_2', root_block)
-        park_block = text.split("label renpad_branch_1:", 1)[1].split("# Ветка:", 1)[0]
-        cafe_block = text.split("label renpad_branch_2:", 1)[1]
+        park_block = self._block(text, "renpad_branch_1")
+        cafe_block = self._block(text, "renpad_branch_2")
         self.assertTrue(park_block.rstrip().endswith("jump renpad_root_after_1"))
         self.assertTrue(cafe_block.rstrip().endswith("jump renpad_root_after_1"))
         self.assertNotIn("Только кафе.", park_block)
@@ -284,7 +292,7 @@ class RpyExportTestCase(unittest.TestCase):
         self.assertIn('        "Кафе":\n            jump renpad_branch_2', menu_block)
         self.assertIn('        "Продолжить":\n            jump renpad_root_after_1', menu_block)
         for branch_label in ("renpad_branch_1", "renpad_branch_2"):
-            block = text.split(f"label {branch_label}:", 1)[1].split("# Ветка:", 1)[0]
+            block = self._block(text, branch_label)
             self.assertTrue(block.rstrip().endswith("jump renpad_root_choice_1"))
         self._assert_script_is_consistent(text)
 
@@ -298,7 +306,7 @@ class RpyExportTestCase(unittest.TestCase):
         text = build_rpy(self.store)
         self.assertIn('        "Продолжить":\n            jump renpad_root_after_1', text)
         self.assertNotIn("renpad_root_choice_1", text)
-        branch_block = text.split("label renpad_branch_1:", 1)[1]
+        branch_block = self._block(text, "renpad_branch_1")
         self.assertTrue(branch_block.rstrip().endswith("jump renpad_root_after_1"))
         self._assert_script_is_consistent(text)
 
@@ -318,7 +326,7 @@ class RpyExportTestCase(unittest.TestCase):
         self.assertNotIn("Продолжить", menu_block)
         self.assertIn('        "Парк":\n            jump renpad_branch_1', menu_block)
         self.assertIn('        "Кафе":\n            jump renpad_branch_2', menu_block)
-        cafe_block = text.split("label renpad_branch_2:", 1)[1]
+        cafe_block = self._block(text, "renpad_branch_2")
         self.assertTrue(cafe_block.rstrip().endswith("jump renpad_root_choice_1"))
         self._assert_script_is_consistent(text)
 
@@ -380,6 +388,58 @@ class RpyExportTestCase(unittest.TestCase):
         labels = self._labels(text)
         self.assertEqual(labels, ["start", "renpad_root", "renpad_branch_1", "renpad_branch_2"])
         self.assertIsNone(re.search(r"^label [^A-Za-z_]", text, re.MULTILINE))
+        self._assert_script_is_consistent(text)
+
+    def test_script_order_follows_branch_hierarchy_and_ends_with_root_tail(self) -> None:
+        self.store.add_message(ROOT_BRANCH_ID, self.iskra.id, "Начало.")
+        cafe_anchor = self.store.add_message(ROOT_BRANCH_ID, self.iskra.id, "Кафе или дальше?")
+        self.store.add_message(ROOT_BRANCH_ID, self.mayak.id, "После кафе.")
+        route_anchor = self.store.add_message(ROOT_BRANCH_ID, self.iskra.id, "Пешком или на автобусе?")
+        self.store.add_message(ROOT_BRANCH_ID, self.mayak.id, "Конец основной истории.")
+
+        cafe = self.store.create_branch(
+            cafe_anchor.id,
+            "Кафе",
+            "#8A5A44",
+            kind=BRANCH_OPTIONAL,
+            ending=BRANCH_JOIN,
+        )
+        self.store.add_message(cafe.id, self.iskra.id, "Кафе: первая реплика.")
+        drink_anchor = self.store.add_message(cafe.id, self.iskra.id, "Чай или кофе?")
+        self.store.add_message(cafe.id, self.mayak.id, "После напитка.")
+        walk = self.store.create_branch(
+            route_anchor.id, "Пешком", "#2F5D50", kind=BRANCH_STORY, ending=BRANCH_JOIN
+        )
+        bus = self.store.create_branch(
+            route_anchor.id, "На автобусе", "#8A5A44", kind=BRANCH_STORY, ending=BRANCH_JOIN
+        )
+        tea = self.store.create_branch(
+            drink_anchor.id, "Чай", "#A87427", kind=BRANCH_STORY, ending=BRANCH_JOIN
+        )
+        coffee = self.store.create_branch(
+            drink_anchor.id, "Кофе", "#4B5B9A", kind=BRANCH_STORY, ending=BRANCH_JOIN
+        )
+        for branch, title in ((tea, "Чай"), (coffee, "Кофе"), (walk, "Пешком"), (bus, "Автобус")):
+            self.store.add_message(branch.id, self.iskra.id, title + ".")
+
+        text = build_rpy(self.store)
+        self.assertEqual(
+            self._labels(text),
+            [
+                "start",
+                "renpad_root",
+                "renpad_branch_1",          # Кафе
+                "renpad_branch_2",          # Чай
+                "renpad_branch_3",          # Кофе
+                "renpad_branch_1_after_2",  # продолжение кафе
+                "renpad_root_after_2",      # основная ветка после кафе
+                "renpad_branch_4",          # Пешком
+                "renpad_branch_5",          # На автобусе
+                "renpad_root_after_4",      # конец основной ветки — последний
+            ],
+        )
+        self.assertTrue(text.rstrip().endswith("return"))
+        self.assertIn("label renpad_root_after_4:\n    mayak \"Конец основной истории.\"", text)
         self._assert_script_is_consistent(text)
 
     # -------------------------------------------------------------- авторы и валидация

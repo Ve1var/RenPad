@@ -33,7 +33,7 @@ The app is written in Python with a PyQt5 interface. The interface is fully bili
 
 1. **Message input and author selection.** At the bottom of the window there is a message field, a “Send” button and an “On behalf of” drop-down with character avatars. `Enter` sends the message; `Shift+Enter` inserts a new line.
 2. **Separate character window.** The “Characters” button in the header or on the sidebar opens a separate window. Each character has a name, a role/caption, a color (12 presets or any custom color from the system color picker) and one of five vector glyphs. A live preview shows how the character will look in the conversation. **The role/caption is the Ren’Py `define` name:** Latin letters, digits and `_` only, starting with a letter or `_`; it is required and unique among all characters, case-insensitively.
-3. **Message feed.** A vertical scrollable feed of cards: a colored avatar, name, role, time and a colored accent bar. Branch headings in the top bar and the left list are tinted from the branch color while preserving contrast. Message text can be selected and copied with the mouse, and the “Copy” button copies the whole message. The “Edit” button opens an inline editor.
+3. **Message feed.** A vertical scrollable feed of cards: a colored avatar, name, role, time and a colored accent bar. Branch headings in the top bar and the left list are tinted from the branch color while preserving contrast. Message text can be selected and copied with the mouse, and the “Copy” button copies the whole message. The “Edit” button opens an inline editor. The “Delete” button removes the message after confirmation.
 4. **Autosave.** Every sent message is immediately written to `data.json` together with its text, author, author name, role (the `define` name), color, glyph, timestamp, branch and parent message. Edits, branch renames and character changes are saved immediately as well.
 5. **Branches after any chosen message.** Every message has a “Branch” button that opens a dialog for the branch name, color, type and ending. A branch can be a **story branch** (it continues the common story or ends the story) or an **optional scene** (it returns to the choice or continues the story after the choice). Branches can be nested: a new branch can start from a message inside an existing branch. Name, color, type and ending can be changed later with the pencil in the header or the “…” menu in the left list.
 6. **Branch buttons under the message.** A branching message shows exactly as many buttons as there are branches created from it. The active branch is filled with its own color; the others use a light tint. Clicking a button opens that branch; clicking another button closes the previous branch and opens the new one. Clicking the branching message itself hides the open branches while leaving the buttons in place. Buttons wrap onto new rows when they do not fit.
@@ -50,6 +50,7 @@ Additional behavior:
 - editing a character updates their name, role (`define` name), color and glyph in all their messages;
 - the root branch can be renamed and recolored but cannot be deleted;
 - deleting a branch also deletes its nested branches and their messages, only after a confirmation that shows the counts;
+- deleting a message closes the chain for the following message and removes branches attached to that message (with their subtrees), only after a confirmation showing the counts; if the open branch was removed, the parent branch opens;
 - a branch is saved with its type and ending, so reopening a project preserves how it continues or returns to the story;
 - the Ren’Py exporter adds a **“Continue”** menu option only when every branch at that message is an optional scene; story branches are the forward path themselves;
 - if all characters are deleted, sending is disabled until a new character is created; the already typed text stays in the input field;
@@ -132,7 +133,8 @@ If an older `data.json` still has a Cyrillic role, the app opens the data but bl
 3. Each message offers:
    - **Copy** — the whole text to the clipboard; you can also select part of the text with the mouse and press `Ctrl+C`;
    - **Edit** — an inline editor; save with the button or `Ctrl+Enter`, cancel with the button or `Esc`;
-   - **Branch** — create a new branch after this message.
+   - **Branch** — create a new branch after this message;
+   - **Delete** — delete the message after confirmation. The next message in the branch is reconnected to the previous message (or to the branch anchor). Branches created from this message, including their nested branches, are deleted with it; the confirmation shows the number of branches and messages.
 
 ### Branches
 
@@ -229,7 +231,9 @@ If there are no messages after the choice, “Continue” ends the story, and an
 
 ### Labels and Entry Point
 
-- Every label is prefixed with `renpad_`: the root is `renpad_root`, branches are `renpad_branch_1`, `renpad_branch_2`, … in creation order. Tails after forks look like `renpad_root_after_2`. A choice that can be revisited gets its own label, for example `renpad_root_choice_2`; returning to it does not replay the introductory message. Branch names in any language never enter label names and cannot break the syntax.
+The generated file follows the same tree order as the sidebar. Labels are numbered and emitted depth-first: a branch is followed by its nested branches, then by the continuation of the parent branch; siblings keep their creation order. The final continuation label of the main branch is the last label in the file.
+
+- Every label is prefixed with `renpad_`: the root is `renpad_root`, branches are `renpad_branch_1`, `renpad_branch_2`, … in branch-tree order (not by creation time when a nested branch belongs under an earlier parent). Tails after forks look like `renpad_root_after_2`. A choice that can be revisited gets its own label, for example `renpad_root_choice_2`; returning to it does not replay the introductory message. Branch names in any language never enter label names and cannot break the syntax.
 - **“Add label start”** is checked by default. It suits a new project: save the file, put it into the `game/` folder of a Ren’Py project and run the project. Ren’Py compiles the `.rpy` automatically.
 - If you add the file to an **existing** project, uncheck the option to avoid a second `label start`. Invoke the story from your own script:
 
@@ -372,10 +376,10 @@ Branch heading colors are computed by `readable_on()`: if the branch color has i
 | `renpad/rpy_dialog.py` | “Import into Ren’Py” window: preview, checks, `start` checkbox, file selection and saving. |
 | `renpad/demo.py` | Demo story for `--demo` in English and Russian. |
 | `renpad/utils.py` | Localized date formatting and text shortening. |
-| `tests/test_storage.py` | 22 tests for the model, saving, branch types and endings, schema migration, branch-tree ordering, characters, Latin roles and file recovery. |
-| `tests/test_rpy_export.py` | 24 tests for the `.rpy` generator: characters, escaping, `menu`, “Continue” rules, story and optional endings, return-to-choice, nesting, deleted authors, validation, atomic writing. |
+| `tests/test_storage.py` | 25 tests for the model, saving, branch types and endings, schema migration, branch-tree ordering, message deletion and relinking, characters, Latin roles and file recovery. |
+| `tests/test_rpy_export.py` | 25 tests for the `.rpy` generator: characters, escaping, `menu`, “Continue” rules, story and optional endings, return-to-choice, nested join, hierarchy order and label numbering, deleted authors, validation, atomic writing. |
 | `tests/test_i18n.py` | 9 tests for the language core: English source strings, Russian catalog coverage and placeholders, plurals, settings round-trip, language-specific seeds/demo, English `.rpy`, localized dates. |
-| `tests/test_ui.py` | 29 interface tests: sending, copying, editing, branch types and endings, exit note, sidebar tree placement, scrolling, roles, import dialog, header buttons, English UI and switching EN ↔ RU. |
+| `tests/test_ui.py` | 31 interface tests: sending, copying, editing, deleting messages (including attached branches), branch types and endings, exit note, sidebar tree placement, scrolling, roles, import dialog, header buttons, English UI and switching EN ↔ RU. |
 | `RenPad.spec`, `requirements-build.txt` | PyInstaller specification and build-only dependency pins. |
 | `assets/renpad.ico`, `assets/version_info.txt` | Windows application icon and version resource used by the build. |
 | `tools/build_release.ps1`, `tools/make_release_zip.py` | Portable release build/staging and standards-compliant ZIP creation. |
@@ -398,6 +402,7 @@ What is covered:
 - three or more branches after one message, nested branches, switching the visible chain;
 - branch types and endings, valid/invalid combinations, saving/reloading them and automatic migration of version 1 files;
 - nested branches stay directly under their parent in the sidebar even when they were created after sibling branches;
+- deleting a message reconnects the chain, cascades branches attached to it and switches away from an open branch that was removed;
 - deleting a branch with its subtree and protecting the root branch;
 - updating author snapshots when a character is edited and preserving snapshots after deletion;
 - validating the role as a Latin identifier: Cyrillic, spaces, hyphens, a leading digit, keywords and Ren’Py reserved names are rejected; case-insensitive role duplicates are forbidden;
@@ -410,6 +415,7 @@ What is covered:
 - generating `define` from role, name and color; escaping quotes, slashes, brackets, braces and percent signs;
 - story branches → alternatives without an automatic “Continue”; optional scenes → “Continue” only when all branches at the choice are optional;
 - story branches joining the common continuation, optional scenes returning to the choice or continuing after it, nested joins, empty branches and the end-of-story return;
+- label numbering and label order follow the branch tree; the final continuation of the main branch is generated last;
 - preserving authors deleted after sending messages and disambiguating colliding roles with a suffix;
 - blocking export for legacy Cyrillic or duplicate roles, the “Fix characters” button, preview and the `label start` checkbox;
 - saving `.rpy` from the import window and from the header button, adding the extension and leaving no temporary files;
@@ -423,7 +429,7 @@ What is covered:
 ### Verified
 
 - Python 3.12.8, PyQt5 5.15.11, Windows;
-- 84 tests: 22 storage, 24 `.rpy` generator, 9 i18n, 29 UI — all passing;
+- 90 tests: 25 storage, 25 `.rpy` generator, 9 i18n, 31 UI — all passing;
 - the app launches normally (`python main.py`), in demo mode and with an overridden data folder;
 - generated `.rpy` files are covered by text-level tests; in addition, an export with story-branch joins and optional-scene returns was imported into a real Ren’Py project and played through successfully;
 - the Ren’Py CLI/SDK is not installed in the automated test environment, so `renpy lint` is not part of the automated run; generated files are checked against the Ren’Py documentation.

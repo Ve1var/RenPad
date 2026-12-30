@@ -30,6 +30,7 @@ from .i18n import (
 from .rpy_dialog import RpyExportDialog
 from .sidebar import HeaderBar, SidebarPanel
 from .storage import ROOT_BRANCH_ID, StoreError
+from .utils import shorten
 from .widgets import Toast
 
 
@@ -94,6 +95,7 @@ class MainWindow(QMainWindow):
         self.chat.collapseRequested.connect(self.collapse_at_message)
         self.chat.branchRequested.connect(self.create_branch_from)
         self.chat.saveEditRequested.connect(self.save_message_edit)
+        self.chat.deleteRequested.connect(self.delete_message_with_confirmation)
         self.chat.copied.connect(
             lambda _message_id: self.show_toast(
                 tr("Message text copied"), icon_name="copy"
@@ -211,6 +213,66 @@ class MainWindow(QMainWindow):
             return
         self.refresh(scroll="keep")
         self.show_toast(tr("Changes saved"))
+
+    def delete_message_with_confirmation(self, message_id: str) -> None:
+        try:
+            message = self.store.get_message(message_id)
+            branch_count, message_count = self.store.message_deletion_stats(message_id)
+        except StoreError:
+            return
+        snippet = shorten(message.text, 90)
+        if branch_count:
+            body = tr(
+                "The message “{message}” and the branches attached to it will be deleted: "
+                "{branches}, {messages} in total. This action cannot be undone.",
+                message=snippet,
+                branches=plural_text(branch_count, "branch"),
+                messages=plural_text(message_count, "message"),
+            )
+        else:
+            body = tr(
+                "The message “{message}” will be deleted. This action cannot be undone.",
+                message=snippet,
+            )
+        confirmed = ChoiceDialog.ask(
+            self,
+            tr("Delete message?"),
+            body,
+            confirm_text=tr("Delete message"),
+            cancel_text=tr("Cancel"),
+            icon_name="trash",
+            danger=True,
+        )
+        if not confirmed:
+            return
+        try:
+            removed_branches, removed_messages = self.store.delete_message(message_id)
+        except StoreError as exc:
+            self.show_toast(str(exc), icon_name="warning")
+            return
+        except OSError:
+            self.show_toast(
+                tr("Could not delete the message: data could not be written to disk."),
+                icon_name="warning",
+            )
+            return
+        scroll = "keep"
+        try:
+            self.store.get_branch(self.current_branch_id)
+        except StoreError:
+            self.current_branch_id = message.branch_id
+            scroll = "bottom"
+        self.refresh(scroll=scroll)
+        if removed_branches:
+            self.show_toast(
+                tr(
+                    "Deleted: {branches}, {messages}",
+                    branches=plural_text(removed_branches, "branch"),
+                    messages=plural_text(removed_messages, "message"),
+                )
+            )
+        else:
+            self.show_toast(tr("Message deleted"))
 
     # ------------------------------------------------------------------ ветки
     def create_branch_from(self, message_id: str) -> None:

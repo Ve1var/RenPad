@@ -592,6 +592,56 @@ class MainWindowTests(UITestCase):
         self.wait(30)
         self.assertIn(b2.id, window.sidebar.items)
 
+    def test_delete_message_from_card_reconnects_chain_and_saves(self) -> None:
+        first = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Первое сообщение.")
+        middle = self.store.add_message(ROOT_BRANCH_ID, self.bob.id, "Среднее сообщение.")
+        last = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Последнее сообщение.")
+        window = self.show_window()
+        self.wait()
+        with patch("renpad.main_window.ChoiceDialog.ask", return_value=True) as ask:
+            window.chat.cards[middle.id].delete_button.click()
+            self.wait(100)
+        self.assertTrue(ask.called)
+        self.assertIn("Среднее сообщение", ask.call_args[0][2])
+        self.assertEqual([m.id for m in self.store.messages], [first.id, last.id])
+        self.assertEqual(self.store.get_message(last.id).parent_id, first.id)
+        self.assertNotIn(middle.id, window.chat.cards)
+        self.assertIn(last.id, window.chat.visible_ids)
+        self.assertIn("Сообщение удалено", window.toast.label.text())
+        saved = self.raw()
+        self.assertEqual([m["id"] for m in saved["messages"]], [first.id, last.id])
+        self.assertEqual(saved["messages"][1]["parent_id"], first.id)
+
+    def test_delete_message_with_branches_cascades_and_switches_to_parent(self) -> None:
+        root_message = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Начало.")
+        anchor = self.store.add_message(ROOT_BRANCH_ID, self.bob.id, "Удалить это сообщение.")
+        root_tail = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Хвост основной ветки.")
+        branch = self.store.create_branch(anchor.id, "Ветка", "#3F7C85")
+        branch_message = self.store.add_message(branch.id, self.bob.id, "Сообщение ветки.")
+        nested = self.store.create_branch(branch_message.id, "Вложенная", "#B44F70")
+        self.store.add_message(nested.id, self.alice.id, "Вложенное сообщение.")
+        sibling = self.store.create_branch(root_message.id, "Соседняя", "#5E7D4F")
+        self.store.add_message(sibling.id, self.alice.id, "Соседнее сообщение.")
+        window = self.show_window()
+        window.select_branch(nested.id)
+        self.wait(120)
+        self.assertIn(anchor.id, window.chat.cards)
+
+        with patch("renpad.main_window.ChoiceDialog.ask", return_value=True) as ask:
+            window.chat.cards[anchor.id].delete_button.click()
+            self.wait(120)
+        self.assertIn("2 ветки", ask.call_args[0][2])
+        self.assertIn("3 сообщения", ask.call_args[0][2])
+        self.assertEqual({b.id for b in self.store.branches}, {ROOT_BRANCH_ID, sibling.id})
+        self.assertNotIn(branch.id, window.sidebar.items)
+        self.assertNotIn(nested.id, window.sidebar.items)
+        self.assertEqual(window.current_branch_id, ROOT_BRANCH_ID)
+        self.assertTrue(window.sidebar.items[ROOT_BRANCH_ID].active)
+        self.assertNotIn(anchor.id, window.chat.cards)
+        self.assertIn(root_tail.id, window.chat.visible_ids)
+        self.assertEqual(self.store.get_message(root_tail.id).parent_id, root_message.id)
+        self.assertIn("Удалено:", window.toast.label.text())
+
 
 class CharacterDialogTests(UITestCase):
     def _dialog(self) -> CharacterDialog:

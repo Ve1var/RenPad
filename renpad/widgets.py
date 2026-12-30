@@ -462,6 +462,7 @@ class MessageCard(QFrame):
     editRequested = pyqtSignal(str)
     saveEditRequested = pyqtSignal(str, str)
     branchRequested = pyqtSignal(str)
+    deleteRequested = pyqtSignal(str)
     collapseRequested = pyqtSignal(str)
 
     def __init__(self, message, *, collapsible: bool = False, parent: Optional[QWidget] = None):
@@ -563,14 +564,23 @@ class MessageCard(QFrame):
         self.copy_button = _card_action(tr("Copy"), "copy", theme.INK_SOFT, parent=self.normal_actions)
         self.copy_button.setObjectName("cardAction")
         self.edit_button = _card_action(tr("Edit"), "edit", theme.INK_SOFT, parent=self.normal_actions)
+        self.delete_button = _card_action(
+            tr("Delete"),
+            "trash",
+            theme.DANGER,
+            object_name="cardActionDanger",
+            parent=self.normal_actions,
+        )
         self.branch_button = _card_action(
             tr("Branch"), "branch", theme.PINE, object_name="cardActionAccent", parent=self.normal_actions
         )
         self.copy_button.clicked.connect(self._copy_text)
         self.edit_button.clicked.connect(self._begin_edit)
+        self.delete_button.clicked.connect(self._request_delete)
         self.branch_button.clicked.connect(lambda: self.branchRequested.emit(self.message_id))
         normal_layout.addWidget(self.copy_button)
         normal_layout.addWidget(self.edit_button)
+        normal_layout.addWidget(self.delete_button)
         normal_layout.addWidget(self.branch_button)
         footer.addWidget(self.normal_actions)
 
@@ -690,6 +700,9 @@ class MessageCard(QFrame):
         self.copy_button.setToolTip(tr("Message text copied to the clipboard"))
         self._copy_timer.start(1700)
         self.copied.emit(self.message_id)
+
+    def _request_delete(self) -> None:
+        self.deleteRequested.emit(self.message_id)
 
     def _reset_copy_button(self) -> None:
         self.copy_button.setText(tr("Copy"))

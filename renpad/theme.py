@@ -408,6 +408,22 @@ QPushButton#cardAction:hover {{
 QPushButton#cardAction:pressed {{
     background-color: #E8E2D8;
 }}
+QPushButton#cardActionDanger {{
+    background: transparent;
+    color: {DANGER};
+    border: none;
+    border-radius: 8px;
+    padding: 5px 8px;
+    font-size: 12px;
+    font-weight: 600;
+}}
+QPushButton#cardActionDanger:hover {{
+    background-color: #FBEDEA;
+    color: #8F2F25;
+}}
+QPushButton#cardActionDanger:pressed {{
+    background-color: #F6DDD8;
+}}
 QPushButton#cardActionAccent {{
     background: transparent;
     color: #2C6451;

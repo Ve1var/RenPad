@@ -936,6 +936,47 @@ class Store:
         self.save()
         return removed_branches, removed_messages
 
+    def _branches_attached_to_message(self, message_id: str) -> set[str]:
+        """Все ветки, которые будут удалены вместе с сообщением-якорем."""
+        branch_ids: set[str] = set()
+        for child in self.branches_at(message_id):
+            branch_ids.update(self._branch_subtree_ids(child.id))
+        return branch_ids
+
+    def message_deletion_stats(self, message_id: str) -> tuple[int, int]:
+        """Сколько веток и сообщений удалится вместе с этим сообщением."""
+        message = self.get_message(message_id)
+        branch_ids = self._branches_attached_to_message(message.id)
+        message_count = 1 + sum(1 for m in self.messages if m.branch_id in branch_ids)
+        return len(branch_ids), message_count
+
+    def delete_message(self, message_id: str) -> tuple[int, int]:
+        """Удалить сообщение, переподключив цепочку и убрав его ветки."""
+        message = self.get_message(message_id)
+        branch_ids = self._branches_attached_to_message(message.id)
+        removed_branches = len(branch_ids)
+        removed_messages = 1 + sum(
+            1 for m in self.messages if m.branch_id in branch_ids
+        )
+        next_message = next(
+            (
+                m
+                for m in self.messages
+                if m.branch_id == message.branch_id and m.parent_id == message.id
+            ),
+            None,
+        )
+        if next_message is not None:
+            next_message.parent_id = message.parent_id
+        self.branches = [b for b in self.branches if b.id not in branch_ids]
+        self.messages = [
+            m
+            for m in self.messages
+            if m.id != message.id and m.branch_id not in branch_ids
+        ]
+        self.save()
+        return removed_branches, removed_messages
+
     # ------------------------------------------------------------------ сообщения
     def add_message(self, branch_id: str, author_id: str, text: str) -> Message:
         branch = self.get_branch(branch_id)

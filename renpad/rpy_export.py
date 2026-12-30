@@ -197,7 +197,7 @@ def _collect_definitions(store) -> tuple[list[CharacterDefinition], dict[str, st
 
 def _branch_labels(store) -> dict[str, str]:
     labels: dict[str, str] = {}
-    for index, branch in enumerate(store.branches):
+    for index, (branch, _depth) in enumerate(store.branch_tree()):
         if branch.id == ROOT_BRANCH_ID:
             labels[branch.id] = ROOT_LABEL
         else:
@@ -347,6 +347,11 @@ def _render(store, include_start: bool) -> tuple[str, int, int]:
                     lines.append(f"            jump {target}")
             lines.append("    return")
             lines.append("")
+
+            # Keep the generated script in the same hierarchy as the tree:
+            # the child branches first, then the parent's own continuation.
+            for child in children:
+                emit_branch(child.id)
             if index < len(messages):
                 tail_label = f"{base_label}_after_{index}"
                 emit_segment(branch_id, tail_label, base_label, messages, index)
@@ -372,9 +377,6 @@ def _render(store, include_start: bool) -> tuple[str, int, int]:
             tr("# Branch: {title}", title=title) if title else tr("# Branch")
         )
         emit_segment(branch_id, labels[branch_id], labels[branch_id], messages, 0)
-        for message in messages:
-            for child in store.branches_at(message.id):
-                emit_branch(child.id)
 
     emit_branch(ROOT_BRANCH_ID)
 

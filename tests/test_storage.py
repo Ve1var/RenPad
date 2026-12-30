@@ -108,6 +108,63 @@ class StorageTestCase(unittest.TestCase):
         self.assertEqual(branch.parent_branch_id, ROOT_BRANCH_ID)
         self.assertEqual(branch.anchor_message_id, second.id)
 
+    def test_delete_middle_message_reconnects_chain_and_saves(self) -> None:
+        first, second, third = self._chain(ROOT_BRANCH_ID, 3)
+        self.assertEqual(self.store.message_deletion_stats(second.id), (0, 1))
+
+        removed = self.store.delete_message(second.id)
+        self.assertEqual(removed, (0, 1))
+        self.assertEqual([m.id for m in self.store.messages], [first.id, third.id])
+        self.assertEqual(self.store.get_message(third.id).parent_id, first.id)
+        reloaded = Store(self.data_dir, seed_if_new=False)
+        self.assertEqual([m.id for m in reloaded.messages], [first.id, third.id])
+        self.assertEqual(reloaded.get_message(third.id).parent_id, first.id)
+        self.assertEqual(list(self.data_dir.glob("*.tmp")), [])
+
+    def test_delete_message_with_attached_branches_cascades(self) -> None:
+        root_message = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Начало")
+        anchor = self.store.add_message(ROOT_BRANCH_ID, self.bob.id, "Удаляемое сообщение")
+        root_tail = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Хвост основной ветки")
+        branch = self.store.create_branch(anchor.id, "Ветка", "#3F7C85")
+        branch_message = self.store.add_message(branch.id, self.bob.id, "Сообщение ветки")
+        nested = self.store.create_branch(branch_message.id, "Вложенная", "#B44F70")
+        nested_message = self.store.add_message(nested.id, self.alice.id, "Сообщение вложенной")
+        sibling = self.store.create_branch(root_message.id, "Соседняя", "#5E7D4F")
+        sibling_message = self.store.add_message(sibling.id, self.alice.id, "Сообщение соседней")
+
+        self.assertEqual(self.store.message_deletion_stats(anchor.id), (2, 3))
+        removed = self.store.delete_message(anchor.id)
+        self.assertEqual(removed, (2, 3))
+        self.assertEqual(
+            {branch.id for branch in self.store.branches},
+            {ROOT_BRANCH_ID, sibling.id},
+        )
+        self.assertEqual(
+            {message.id for message in self.store.messages},
+            {root_message.id, root_tail.id, sibling_message.id},
+        )
+        self.assertEqual(self.store.get_message(root_tail.id).parent_id, root_message.id)
+        self.assertNotIn(nested_message.id, {m.id for m in self.store.messages})
+        reloaded = Store(self.data_dir, seed_if_new=False)
+        self.assertEqual(
+            {message.id for message in reloaded.messages},
+            {root_message.id, root_tail.id, sibling_message.id},
+        )
+
+    def test_delete_first_message_of_branch_reconnects_to_anchor(self) -> None:
+        root_anchor = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Начало")
+        branch = self.store.create_branch(root_anchor.id, "Ветка", "#3F7C85")
+        first = self.store.add_message(branch.id, self.bob.id, "Первый")
+        second = self.store.add_message(branch.id, self.alice.id, "Второй")
+
+        removed = self.store.delete_message(first.id)
+        self.assertEqual(removed, (0, 1))
+        self.assertEqual(self.store.get_message(second.id).parent_id, branch.anchor_message_id)
+        self.assertEqual(self.store.get_branch(branch.id).id, branch.id)
+        self.assertEqual([m.id for m in self.store.branch_messages(branch.id)], [second.id])
+        reloaded = Store(self.data_dir, seed_if_new=False)
+        self.assertEqual(reloaded.get_message(second.id).parent_id, root_anchor.id)
+
     def test_edit_message_saves_marks_edited_and_rejects_empty(self) -> None:
         message = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Черновик")
         self.assertIsNone(message.edited_at)
