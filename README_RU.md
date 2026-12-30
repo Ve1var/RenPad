@@ -421,3 +421,7 @@ python tools/make_screenshots.py
 ```
 
 Он использует временную папку `.screenshots-tmp`, поэтому не затрагивает ваши данные. Скрипт записывает `main.png`, `branch-nested.png`, `rpy-export.png` и `characters.png` в `docs/screenshots/en/` и `docs/screenshots/ru/`. Английский README ([README.md](README.md)) показывает английский набор, этот русский README — русский.
+
+# Благодарности
+
+Создано при помощи инструментов ИИ-разработки (DeepSeek Harness).
