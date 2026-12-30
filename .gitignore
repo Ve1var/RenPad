@@ -98,3 +98,6 @@ pyqt-license*
 .DS_Store
 Thumbs.db
 desktop.ini
+/assets
+/release
+*.spec
