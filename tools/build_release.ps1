@@ -95,10 +95,14 @@ Write-Host "          THIRD_PARTY_NOTICES.md, SOURCE_OFFER.md and licenses\"
 
 if ($Zip) {
     $zipPath = Join-Path $root ("release\RenPad-{0}-windows-x64.zip" -f $version)
-    if (Test-Path -LiteralPath $zipPath) {
-        Remove-Item -LiteralPath $zipPath -Force
+    $zipTool = Join-Path $root "tools\make_release_zip.py"
+    if (-not (Test-Path -LiteralPath $zipTool -PathType Leaf)) {
+        throw "Missing ZIP helper: tools\make_release_zip.py"
     }
-    Compress-Archive -Path $releaseDir -DestinationPath $zipPath -CompressionLevel Optimal
+    & $Python $zipTool $releaseDir $zipPath
+    if ($LASTEXITCODE -ne 0) {
+        throw "Failed to create the release ZIP."
+    }
     Write-Host ""
     Write-Host "ZIP archive ready: $zipPath"
     Write-Host "Upload this ZIP to GitHub Releases as RenPad $version."

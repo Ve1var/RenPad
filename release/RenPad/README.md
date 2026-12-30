@@ -59,8 +59,10 @@ To create the ZIP in the same run:
 Without `-Zip`, create the archive yourself after a successful build:
 
 ```powershell
-Compress-Archive -Path .\release\RenPad -DestinationPath .\release\RenPad-1.0.0-windows-x64.zip
+python tools\make_release_zip.py .\release\RenPad .\release\RenPad-1.0.0-windows-x64.zip
 ```
+
+The helper uses Python's standard `zipfile` module and writes standard forward-slash entry names (`RenPad/...`). Windows PowerShell's `Compress-Archive` writes backslashes in entry names, which some archive tools do not read correctly, so it is not used for the release archive.
 
 Then open **Releases → Draft a new release**, create tag `v1.0.0`, paste the contents of `RELEASE_NOTES.md` into the description, attach the ZIP as a binary asset, and publish. The source archive GitHub creates for the tag is separate from the compiled ZIP.
 
@@ -90,6 +92,7 @@ Use the script for normal rebuilds — it performs these steps safely and checks
 | `assets\renpad.ico` | Multi-size Windows application icon generated from the vector RenPad logo. |
 | `assets\version_info.txt` | Windows version resource (product/file version `1.0.0.0`, author `Ve1var`). |
 | `tools\build_release.ps1` | Build, staging, license check and optional ZIP step. |
+| `tools\make_release_zip.py` | Creates the release ZIP with standard forward-slash paths (used by `-Zip`). |
 | `build\` | Ignored staging directory for PyInstaller work files, logs and raw output. |
 | `release\` | Contains this release folder and the final ZIP. Only this folder's docs/licenses are tracked; generated binaries are ignored. |
 
