@@ -31,6 +31,8 @@ from renpad.i18n import (  # noqa: E402
 )
 from renpad.rpy_export import build_rpy  # noqa: E402
 from renpad.storage import (  # noqa: E402
+    BRANCH_JOIN,
+    BRANCH_OPTIONAL,
     GLYPH_LABELS,
     ROOT_BRANCH_ID,
     Store,
@@ -180,7 +182,9 @@ class I18nTestCase(unittest.TestCase):
         store2.add_message(ROOT_BRANCH_ID, spark.id, "Before the fork.")
         anchor = store2.add_message(ROOT_BRANCH_ID, spark.id, "At the fork.")
         store2.add_message(ROOT_BRANCH_ID, spark.id, "After the fork.")
-        branch = store2.create_branch(anchor.id, "Side Path", "#3F7C85")
+        branch = store2.create_branch(
+            anchor.id, "Side Path", "#3F7C85", kind=BRANCH_OPTIONAL, ending=BRANCH_JOIN
+        )
         store2.add_message(branch.id, spark.id, "On the side path.")
         english = build_rpy(store2)
         self.assertIn('        "Continue":\n            jump renpad_root_after_2', english)

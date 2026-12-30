@@ -14,6 +14,7 @@ from PyQt5.QtWidgets import (
     QLabel,
     QLineEdit,
     QPushButton,
+    QRadioButton,
     QScrollArea,
     QVBoxLayout,
     QWidget,
@@ -23,6 +24,11 @@ from . import theme
 from .icons import draw_icon, svg_icon
 from .i18n import tr
 from .storage import (
+    BRANCH_CHOICE,
+    BRANCH_END,
+    BRANCH_JOIN,
+    BRANCH_OPTIONAL,
+    BRANCH_STORY,
     GLYPHS,
     GLYPH_LABELS,
     ROOT_BRANCH_ID,
@@ -1060,6 +1066,8 @@ class BranchDialog(QDialog):
             self.mode = "edit"
             self.anchor = None
             self._selected_color = self.branch.color
+            self._initial_kind = self.branch.kind
+            self._initial_ending = self.branch.ending
             default_name = self.branch.name
         else:
             if anchor_message_id is None:
@@ -1068,6 +1076,8 @@ class BranchDialog(QDialog):
             self.branch = None
             self.mode = "create"
             default_name = store.suggest_branch_name()
+            self._initial_kind = BRANCH_STORY
+            self._initial_ending = BRANCH_END
             used = {b.color.upper() for b in store.branches_at(self.anchor.id)}
             self._selected_color = next(
                 (color for _, color in theme.BRANCH_PALETTE if color.upper() not in used),
@@ -1223,6 +1233,9 @@ class BranchDialog(QDialog):
         layout.addLayout(custom_row)
         layout.addSpacing(8)
 
+        if not (self.mode == "edit" and self.branch_id == ROOT_BRANCH_ID):
+            self._build_branch_mode_ui(layout)
+
         self.error_label = QLabel("")
         self.error_label.setObjectName("errorLabel")
         self.error_label.setFont(theme.make_font(12))
@@ -1264,6 +1277,93 @@ class BranchDialog(QDialog):
         self.save_button.clicked.connect(self._save)
         footer.addWidget(self.save_button)
         layout.addLayout(footer)
+
+    def _build_branch_mode_ui(self, layout: QVBoxLayout) -> None:
+        """Type and ending controls for everything except the root branch."""
+        layout.addWidget(self._field_label(tr("BRANCH TYPE")))
+        layout.addSpacing(5)
+        self.story_type_radio = QRadioButton(tr("Story branch"))
+        self.optional_type_radio = QRadioButton(tr("Optional scene"))
+        for radio in (self.story_type_radio, self.optional_type_radio):
+            radio.setObjectName("dialogRadio")
+            radio.setCursor(Qt.PointingHandCursor)
+            layout.addWidget(radio)
+
+        self.type_hint = QLabel("")
+        self.type_hint.setObjectName("fieldHint")
+        self.type_hint.setFont(theme.make_font(11))
+        self.type_hint.setWordWrap(True)
+        layout.addSpacing(4)
+        layout.addWidget(self.type_hint)
+        layout.addSpacing(11)
+
+        layout.addWidget(self._field_label(tr("AFTER THE BRANCH ENDS")))
+        layout.addSpacing(5)
+        self.story_ending_panel = QWidget(self)
+        story_layout = QVBoxLayout(self.story_ending_panel)
+        story_layout.setContentsMargins(0, 0, 0, 0)
+        story_layout.setSpacing(4)
+        self.story_join_radio = QRadioButton(tr("Continue the common story"))
+        self.story_end_radio = QRadioButton(tr("End the story"))
+        for radio in (self.story_join_radio, self.story_end_radio):
+            radio.setObjectName("dialogRadio")
+            radio.setCursor(Qt.PointingHandCursor)
+            story_layout.addWidget(radio)
+        layout.addWidget(self.story_ending_panel)
+
+        self.optional_ending_panel = QWidget(self)
+        optional_layout = QVBoxLayout(self.optional_ending_panel)
+        optional_layout.setContentsMargins(0, 0, 0, 0)
+        optional_layout.setSpacing(4)
+        self.optional_choice_radio = QRadioButton(tr("Return to this choice"))
+        self.optional_join_radio = QRadioButton(tr("Continue the story after the choice"))
+        for radio in (self.optional_choice_radio, self.optional_join_radio):
+            radio.setObjectName("dialogRadio")
+            radio.setCursor(Qt.PointingHandCursor)
+            optional_layout.addWidget(radio)
+        layout.addWidget(self.optional_ending_panel)
+        layout.addSpacing(6)
+
+        if self._initial_kind == BRANCH_OPTIONAL:
+            self.optional_type_radio.setChecked(True)
+        else:
+            self.story_type_radio.setChecked(True)
+        if self._initial_kind == BRANCH_OPTIONAL:
+            if self._initial_ending == BRANCH_JOIN:
+                self.optional_join_radio.setChecked(True)
+            else:
+                self.optional_choice_radio.setChecked(True)
+            self.story_end_radio.setChecked(True)
+        elif self._initial_ending == BRANCH_JOIN:
+            self.story_join_radio.setChecked(True)
+            self.optional_choice_radio.setChecked(True)
+        else:
+            self.story_end_radio.setChecked(True)
+            self.optional_choice_radio.setChecked(True)
+
+        self.story_type_radio.toggled.connect(self._update_branch_mode_ui)
+        self.optional_type_radio.toggled.connect(self._update_branch_mode_ui)
+        self._update_branch_mode_ui()
+
+    def _update_branch_mode_ui(self, *args) -> None:
+        is_optional = self.optional_type_radio.isChecked()
+        self.story_ending_panel.setVisible(not is_optional)
+        self.optional_ending_panel.setVisible(is_optional)
+        self.type_hint.setText(
+            tr(
+                "A side scene that can be skipped. If every branch at a choice is "
+                "optional, the export adds a “Continue” option."
+            )
+            if is_optional
+            else tr("Part of the plot. It continues the common story or ends the story.")
+        )
+
+    def _selected_branch_mode(self) -> tuple[str, str]:
+        if self.optional_type_radio.isChecked():
+            ending = BRANCH_JOIN if self.optional_join_radio.isChecked() else BRANCH_CHOICE
+            return BRANCH_OPTIONAL, ending
+        ending = BRANCH_JOIN if self.story_join_radio.isChecked() else BRANCH_END
+        return BRANCH_STORY, ending
 
     @staticmethod
     def _field_label(text: str) -> QLabel:
@@ -1312,14 +1412,29 @@ class BranchDialog(QDialog):
     def _save(self) -> None:
         try:
             if self.mode == "create":
+                kind, ending = self._selected_branch_mode()
                 branch = self.store.create_branch(
-                    self.anchor.id, self.name_input.text(), self._selected_color
+                    self.anchor.id,
+                    self.name_input.text(),
+                    self._selected_color,
+                    kind=kind,
+                    ending=ending,
                 )
             else:
                 assert self.branch_id is not None
-                branch = self.store.update_branch(
-                    self.branch_id, name=self.name_input.text(), color=self._selected_color
-                )
+                if self.branch_id == ROOT_BRANCH_ID:
+                    branch = self.store.update_branch(
+                        self.branch_id, name=self.name_input.text(), color=self._selected_color
+                    )
+                else:
+                    kind, ending = self._selected_branch_mode()
+                    branch = self.store.update_branch(
+                        self.branch_id,
+                        name=self.name_input.text(),
+                        color=self._selected_color,
+                        kind=kind,
+                        ending=ending,
+                    )
             self.result_branch_id = branch.id
         except StoreError as exc:
             self.error_label.setText(str(exc))

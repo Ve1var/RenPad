@@ -20,7 +20,15 @@ from renpad.rpy_export import (  # noqa: E402
     write_rpy,
 )
 from renpad.i18n import set_language  # noqa: E402
-from renpad.storage import ROOT_BRANCH_ID, Store, ValidationError  # noqa: E402
+from renpad.storage import (  # noqa: E402
+    BRANCH_CHOICE,
+    BRANCH_JOIN,
+    BRANCH_OPTIONAL,
+    BRANCH_STORY,
+    ROOT_BRANCH_ID,
+    Store,
+    ValidationError,
+)
 
 
 class RpyExportTestCase(unittest.TestCase):
@@ -106,7 +114,11 @@ class RpyExportTestCase(unittest.TestCase):
         anchor = self.store.messages[0]
         self.store.add_message(ROOT_BRANCH_ID, self.mayak.id, "Хвост основной ветки.")
         branch = self.store.create_branch(
-            anchor.id, 'Ветка "А" 100% [x]', "#3F7C85"
+            anchor.id,
+            'Ветка "А" 100% [x]',
+            "#3F7C85",
+            kind=BRANCH_OPTIONAL,
+            ending=BRANCH_JOIN,
         )
         self.store.add_message(branch.id, self.mayak.id, "Ответ.")
         text = build_rpy(self.store)
@@ -158,7 +170,13 @@ class RpyExportTestCase(unittest.TestCase):
         self.store.add_message(ROOT_BRANCH_ID, self.iskra.id, "До развилки.")
         anchor = self.store.add_message(ROOT_BRANCH_ID, self.mayak.id, "Сама развилка.")
         self.store.add_message(ROOT_BRANCH_ID, self.iskra.id, "Остаток основной ветки.")
-        branch = self.store.create_branch(anchor.id, "Ответвление", "#7A5EA8")
+        branch = self.store.create_branch(
+            anchor.id,
+            "Ответвление",
+            "#7A5EA8",
+            kind=BRANCH_OPTIONAL,
+            ending=BRANCH_JOIN,
+        )
         self.store.add_message(branch.id, self.mayak.id, "Текст ответвления.")
         text = build_rpy(self.store)
         root_block = text.split("label renpad_root:\n", 1)[1].split("label renpad_root_after_2:", 1)[0]
@@ -177,8 +195,12 @@ class RpyExportTestCase(unittest.TestCase):
         self.store.add_message(ROOT_BRANCH_ID, self.mayak.id, "Между якорями.")
         second = self.store.add_message(ROOT_BRANCH_ID, self.iskra.id, "Второй якорь.")
         self.store.add_message(ROOT_BRANCH_ID, self.mayak.id, "Финальный хвост.")
-        b1 = self.store.create_branch(first.id, "Первая", "#3F7C85")
-        b2 = self.store.create_branch(second.id, "Вторая", "#B44F70")
+        b1 = self.store.create_branch(
+            first.id, "Первая", "#3F7C85", kind=BRANCH_OPTIONAL, ending=BRANCH_JOIN
+        )
+        b2 = self.store.create_branch(
+            second.id, "Вторая", "#B44F70", kind=BRANCH_OPTIONAL, ending=BRANCH_JOIN
+        )
         self.store.add_message(b1.id, self.iskra.id, "Первая ветка.")
         self.store.add_message(b2.id, self.mayak.id, "Вторая ветка.")
         text = build_rpy(self.store)
@@ -208,6 +230,146 @@ class RpyExportTestCase(unittest.TestCase):
         text = build_rpy(self.store)
         self.assertIn("label renpad_branch_1:\n    pass\n    return", text)
         self.assertIn('        "Пока пустая":\n            jump renpad_branch_1', text)
+        self._assert_script_is_consistent(text)
+
+    def test_story_branches_are_alternatives_and_join_the_common_story(self) -> None:
+        anchor = self.store.add_message(ROOT_BRANCH_ID, self.iskra.id, "Выбор: парк или кафе.")
+        self.store.add_message(ROOT_BRANCH_ID, self.mayak.id, "Общая сцена после выбора.")
+        park = self.store.create_branch(
+            anchor.id, "Парк", "#5E7D4F", kind=BRANCH_STORY, ending=BRANCH_JOIN
+        )
+        cafe = self.store.create_branch(
+            anchor.id, "Кафе", "#B44F70", kind=BRANCH_STORY, ending=BRANCH_JOIN
+        )
+        self.store.add_message(park.id, self.iskra.id, "Только парк.")
+        self.store.add_message(cafe.id, self.mayak.id, "Только кафе.")
+        text = build_rpy(self.store)
+
+        root_block = text.split("label renpad_root:\n", 1)[1].split(
+            "label renpad_root_after_1:", 1
+        )[0]
+        self.assertNotIn("Продолжить", root_block)
+        self.assertIn('        "Парк":\n            jump renpad_branch_1', root_block)
+        self.assertIn('        "Кафе":\n            jump renpad_branch_2', root_block)
+        park_block = text.split("label renpad_branch_1:", 1)[1].split("# Ветка:", 1)[0]
+        cafe_block = text.split("label renpad_branch_2:", 1)[1]
+        self.assertTrue(park_block.rstrip().endswith("jump renpad_root_after_1"))
+        self.assertTrue(cafe_block.rstrip().endswith("jump renpad_root_after_1"))
+        self.assertNotIn("Только кафе.", park_block)
+        self.assertNotIn("Только парк.", cafe_block)
+        self._assert_script_is_consistent(text)
+
+    def test_optional_scenes_return_to_the_choice_and_continue_leaves_the_menu(self) -> None:
+        anchor = self.store.add_message(ROOT_BRANCH_ID, self.iskra.id, "Выбор.")
+        self.store.add_message(ROOT_BRANCH_ID, self.mayak.id, "Общая сцена.")
+        park = self.store.create_branch(
+            anchor.id, "Парк", "#5E7D4F", kind=BRANCH_OPTIONAL, ending=BRANCH_CHOICE
+        )
+        cafe = self.store.create_branch(
+            anchor.id, "Кафе", "#B44F70", kind=BRANCH_OPTIONAL, ending=BRANCH_CHOICE
+        )
+        self.store.add_message(park.id, self.iskra.id, "Только парк.")
+        self.store.add_message(cafe.id, self.mayak.id, "Только кафе.")
+        text = build_rpy(self.store)
+
+        self.assertIn("label renpad_root_choice_1:", text)
+        root_block = text.split("label renpad_root:\n", 1)[1].split(
+            "label renpad_root_choice_1:", 1
+        )[0]
+        self.assertTrue(root_block.rstrip().endswith("jump renpad_root_choice_1"))
+        menu_block = text.split("label renpad_root_choice_1:\n", 1)[1].split(
+            "label renpad_root_after_1:", 1
+        )[0]
+        self.assertIn('        "Парк":\n            jump renpad_branch_1', menu_block)
+        self.assertIn('        "Кафе":\n            jump renpad_branch_2', menu_block)
+        self.assertIn('        "Продолжить":\n            jump renpad_root_after_1', menu_block)
+        for branch_label in ("renpad_branch_1", "renpad_branch_2"):
+            block = text.split(f"label {branch_label}:", 1)[1].split("# Ветка:", 1)[0]
+            self.assertTrue(block.rstrip().endswith("jump renpad_root_choice_1"))
+        self._assert_script_is_consistent(text)
+
+    def test_optional_scene_can_continue_the_story_after_the_choice(self) -> None:
+        anchor = self.store.add_message(ROOT_BRANCH_ID, self.iskra.id, "Выбор.")
+        self.store.add_message(ROOT_BRANCH_ID, self.mayak.id, "Общая сцена.")
+        branch = self.store.create_branch(
+            anchor.id, "Кафе", "#B44F70", kind=BRANCH_OPTIONAL, ending=BRANCH_JOIN
+        )
+        self.store.add_message(branch.id, self.iskra.id, "Только кафе.")
+        text = build_rpy(self.store)
+        self.assertIn('        "Продолжить":\n            jump renpad_root_after_1', text)
+        self.assertNotIn("renpad_root_choice_1", text)
+        branch_block = text.split("label renpad_branch_1:", 1)[1]
+        self.assertTrue(branch_block.rstrip().endswith("jump renpad_root_after_1"))
+        self._assert_script_is_consistent(text)
+
+    def test_mixed_story_and_optional_branches_have_no_continue(self) -> None:
+        anchor = self.store.add_message(ROOT_BRANCH_ID, self.iskra.id, "Выбор.")
+        self.store.add_message(ROOT_BRANCH_ID, self.mayak.id, "Общая сцена.")
+        self.store.create_branch(
+            anchor.id, "Парк", "#5E7D4F", kind=BRANCH_STORY, ending=BRANCH_JOIN
+        )
+        self.store.create_branch(
+            anchor.id, "Кафе", "#B44F70", kind=BRANCH_OPTIONAL, ending=BRANCH_CHOICE
+        )
+        text = build_rpy(self.store)
+        menu_block = text.split("label renpad_root_choice_1:\n", 1)[1].split(
+            "label renpad_root_after_1:", 1
+        )[0]
+        self.assertNotIn("Продолжить", menu_block)
+        self.assertIn('        "Парк":\n            jump renpad_branch_1', menu_block)
+        self.assertIn('        "Кафе":\n            jump renpad_branch_2', menu_block)
+        cafe_block = text.split("label renpad_branch_2:", 1)[1]
+        self.assertTrue(cafe_block.rstrip().endswith("jump renpad_root_choice_1"))
+        self._assert_script_is_consistent(text)
+
+    def test_optional_scene_at_the_last_message_has_continue_as_story_end(self) -> None:
+        anchor = self.store.add_message(ROOT_BRANCH_ID, self.iskra.id, "Последний выбор.")
+        self.store.create_branch(
+            anchor.id, "Парк", "#5E7D4F", kind=BRANCH_OPTIONAL, ending=BRANCH_CHOICE
+        )
+        text = build_rpy(self.store)
+        menu_block = text.split("label renpad_root_choice_1:\n", 1)[1].split(
+            "# Ветка:", 1
+        )[0]
+        self.assertIn('        "Продолжить":\n            return', menu_block)
+        self.assertIn("label renpad_branch_1:", text)
+        branch_block = text.split("label renpad_branch_1:", 1)[1]
+        self.assertTrue(branch_block.rstrip().endswith("jump renpad_root_choice_1"))
+        self._assert_script_is_consistent(text)
+
+    def test_empty_optional_scene_returns_to_choice_after_pass(self) -> None:
+        anchor = self.store.add_message(ROOT_BRANCH_ID, self.iskra.id, "Выбор.")
+        self.store.create_branch(
+            anchor.id, "Пустая сцена", "#7A5EA8", kind=BRANCH_OPTIONAL, ending=BRANCH_CHOICE
+        )
+        text = build_rpy(self.store)
+        self.assertIn(
+            "label renpad_branch_1:\n    pass\n    jump renpad_root_choice_1", text
+        )
+        self._assert_script_is_consistent(text)
+
+    def test_nested_join_without_parent_tail_uses_parent_exit(self) -> None:
+        root_message = self.store.add_message(ROOT_BRANCH_ID, self.iskra.id, "Выбор.")
+        parent = self.store.create_branch(
+            root_message.id,
+            "Кафе",
+            "#B44F70",
+            kind=BRANCH_OPTIONAL,
+            ending=BRANCH_CHOICE,
+        )
+        parent_message = self.store.add_message(parent.id, self.mayak.id, "Последняя реплика кафе.")
+        child = self.store.create_branch(
+            parent_message.id,
+            "Десерт",
+            "#A87427",
+            kind=BRANCH_OPTIONAL,
+            ending=BRANCH_JOIN,
+        )
+        self.store.add_message(child.id, self.iskra.id, "Только десерт.")
+        text = build_rpy(self.store)
+        child_block = text.split("label renpad_branch_2:", 1)[1]
+        self.assertTrue(child_block.rstrip().endswith("jump renpad_root_choice_1"))
+        self.assertIn('        "Продолжить":\n            jump renpad_root_choice_1', text)
         self._assert_script_is_consistent(text)
 
     def test_branch_label_order_does_not_depend_on_cyrillic_names(self) -> None:

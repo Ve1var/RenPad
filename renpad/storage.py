@@ -20,11 +20,24 @@ from typing import Any, Iterable, Optional
 from .i18n import get_language, tr
 
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
+LEGACY_SCHEMA_VERSION = 1
 ROOT_BRANCH_ID = "root"
 MAX_NAME_LENGTH = 32
 MAX_ROLE_LENGTH = 48
 MAX_BRANCH_NAME_LENGTH = 48
+
+BRANCH_STORY = "story"
+BRANCH_OPTIONAL = "optional"
+BRANCH_END = "end"
+BRANCH_JOIN = "join"
+BRANCH_CHOICE = "choice"
+BRANCH_KINDS = (BRANCH_STORY, BRANCH_OPTIONAL)
+BRANCH_ENDINGS = (BRANCH_END, BRANCH_JOIN, BRANCH_CHOICE)
+BRANCH_ENDINGS_BY_KIND = {
+    BRANCH_STORY: frozenset({BRANCH_END, BRANCH_JOIN}),
+    BRANCH_OPTIONAL: frozenset({BRANCH_CHOICE, BRANCH_JOIN}),
+}
 
 GLYPHS = ("spark", "leaf", "feather", "star", "moon")
 GLYPH_LABELS = {
@@ -177,6 +190,23 @@ def validate_define_name(value: str) -> str:
     return cleaned
 
 
+def validate_branch_mode(kind: str, ending: str) -> tuple[str, str]:
+    """Validate the branch type and its allowed ending.
+
+    Story branches either continue the common story or end the story.
+    Optional scenes return to their choice or continue the story after it.
+    """
+    if kind not in BRANCH_KINDS:
+        raise ValidationError(tr("Unknown branch type."))
+    if ending not in BRANCH_ENDINGS:
+        raise ValidationError(tr("Unknown branch ending."))
+    if ending not in BRANCH_ENDINGS_BY_KIND[kind]:
+        raise ValidationError(
+            tr("This ending is not available for this branch type.")
+        )
+    return kind, ending
+
+
 def _new_id(prefix: str) -> str:
     return f"{prefix}_{uuid.uuid4().hex[:12]}"
 
@@ -250,6 +280,8 @@ class Branch:
     parent_branch_id: Optional[str]
     anchor_message_id: Optional[str]
     created_at: str
+    kind: str = BRANCH_STORY
+    ending: str = BRANCH_END
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -259,6 +291,8 @@ class Branch:
             "parent_branch_id": self.parent_branch_id,
             "anchor_message_id": self.anchor_message_id,
             "created_at": self.created_at,
+            "kind": self.kind,
+            "ending": self.ending,
         }
 
     @classmethod
@@ -281,6 +315,14 @@ class Branch:
             raise ValueError("Некорректная родительская ветка.")
         if anchor is not None and not isinstance(anchor, str):
             raise ValueError("Некорректное исходное сообщение ветки.")
+        kind = raw.get("kind", BRANCH_STORY)
+        if not isinstance(kind, str) or kind not in BRANCH_KINDS:
+            raise ValueError("Неизвестный тип ветки.")
+        ending = raw.get("ending")
+        if ending is None:
+            ending = BRANCH_END if kind == BRANCH_STORY else BRANCH_CHOICE
+        if not isinstance(ending, str) or ending not in BRANCH_ENDINGS_BY_KIND[kind]:
+            raise ValueError("Некорректное окончание ветки.")
         return cls(
             id=raw["id"],
             name=raw["name"].strip(),
@@ -288,6 +330,8 @@ class Branch:
             parent_branch_id=parent,
             anchor_message_id=anchor,
             created_at=raw["created_at"],
+            kind=kind,
+            ending=ending,
         )
 
 
@@ -404,6 +448,8 @@ class Store:
                 parent_branch_id=None,
                 anchor_message_id=None,
                 created_at=now,
+                kind=BRANCH_STORY,
+                ending=BRANCH_END,
             )
         ]
         self.messages = []
@@ -440,7 +486,8 @@ class Store:
             raise CorruptDataError(f"Файл данных повреждён: {exc}") from exc
         if not isinstance(raw, dict):
             raise CorruptDataError("Корневой элемент файла данных должен быть объектом.")
-        if raw.get("version") != SCHEMA_VERSION:
+        raw_version = raw.get("version")
+        if raw_version not in (LEGACY_SCHEMA_VERSION, SCHEMA_VERSION):
             raise CorruptDataError("Неизвестная версия формата файла данных.")
         for key, label in (
             ("characters", "персонажей"),
@@ -462,6 +509,10 @@ class Store:
         self.characters = characters
         self.messages = messages
         self.updated_at = raw.get("updated_at") if isinstance(raw.get("updated_at"), str) else utc_now()
+        if raw_version == LEGACY_SCHEMA_VERSION:
+            # Version 1 had no branch type/ending fields. Their defaults
+            # (story + end) reproduce the old ending of a branch.
+            self.save()
 
     def _validate_loaded(
         self,
@@ -482,7 +533,11 @@ class Store:
             raise CorruptDataError("В файле отсутствует основная ветка.")
         if roots[0].parent_branch_id is not None or roots[0].anchor_message_id is not None:
             raise CorruptDataError("Основная ветка не может иметь родителя.")
+        if roots[0].kind != BRANCH_STORY or roots[0].ending != BRANCH_END:
+            raise CorruptDataError("Основная ветка должна продолжать историю и завершать её.")
         for branch in branches:
+            if branch.kind not in BRANCH_ENDINGS_BY_KIND or branch.ending not in BRANCH_ENDINGS_BY_KIND[branch.kind]:
+                raise CorruptDataError(f"У ветки «{branch.name}» некорректный тип или окончание.")
             if branch.id == ROOT_BRANCH_ID:
                 continue
             if branch.parent_branch_id not in branch_map:
@@ -747,10 +802,20 @@ class Store:
         return character
 
     # ------------------------------------------------------------------ ветки
-    def create_branch(self, anchor_message_id: str, name: str, color: str) -> Branch:
+    def create_branch(
+        self,
+        anchor_message_id: str,
+        name: str,
+        color: str,
+        kind: str = BRANCH_STORY,
+        ending: Optional[str] = None,
+    ) -> Branch:
         anchor = self.get_message(anchor_message_id)
         name = _clean_single_line(name, "Branch name", MAX_BRANCH_NAME_LENGTH)
         color = normalize_color(color)
+        if ending is None:
+            ending = BRANCH_END if kind == BRANCH_STORY else BRANCH_CHOICE
+        kind, ending = validate_branch_mode(kind, ending)
         if any(b.name.casefold() == name.casefold() for b in self.branches):
             raise ValidationError(
                 tr("A branch named “{name}” already exists.", name=name)
@@ -762,6 +827,8 @@ class Store:
             parent_branch_id=anchor.branch_id,
             anchor_message_id=anchor.id,
             created_at=utc_now(),
+            kind=kind,
+            ending=ending,
         )
         self.branches.append(branch)
         self.save()
@@ -772,8 +839,29 @@ class Store:
         branch_id: str,
         name: Optional[str] = None,
         color: Optional[str] = None,
+        kind: Optional[str] = None,
+        ending: Optional[str] = None,
     ) -> Branch:
         branch = self.get_branch(branch_id)
+        if branch.id == ROOT_BRANCH_ID:
+            if kind is not None and kind != BRANCH_STORY:
+                raise ValidationError(tr("The main branch must remain a story branch."))
+            if ending is not None and ending != BRANCH_END:
+                raise ValidationError(tr("The main branch must end the story."))
+            new_kind = BRANCH_STORY
+            new_ending = BRANCH_END
+        else:
+            new_kind = branch.kind if kind is None else kind
+            if ending is not None:
+                new_ending = ending
+            else:
+                new_ending = branch.ending
+                if (
+                    kind is not None
+                    and new_ending not in BRANCH_ENDINGS_BY_KIND.get(new_kind, frozenset())
+                ):
+                    new_ending = BRANCH_END if new_kind == BRANCH_STORY else BRANCH_CHOICE
+            new_kind, new_ending = validate_branch_mode(new_kind, new_ending)
         new_name = branch.name
         new_color = branch.color
         if name is not None:
@@ -787,10 +875,17 @@ class Store:
                 )
         if color is not None:
             new_color = normalize_color(color)
-        if new_name == branch.name and new_color == branch.color:
+        if (
+            new_name == branch.name
+            and new_color == branch.color
+            and new_kind == branch.kind
+            and new_ending == branch.ending
+        ):
             return branch
         branch.name = new_name
         branch.color = new_color
+        branch.kind = new_kind
+        branch.ending = new_ending
         self.save()
         return branch
 

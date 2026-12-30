@@ -38,7 +38,7 @@ from PyQt5.QtWidgets import (
 from . import theme
 from .icons import draw_icon, svg_icon
 from .i18n import tr
-from .storage import ROOT_BRANCH_ID
+from .storage import BRANCH_CHOICE, BRANCH_END, BRANCH_JOIN, BRANCH_OPTIONAL, ROOT_BRANCH_ID
 from .widgets import BranchBar, ElidedLabel, MessageCard, VectorIcon
 
 
@@ -327,6 +327,65 @@ class EmptyBranchHint(QWidget):
         painter.end()
 
 
+class BranchExitHint(QWidget):
+    """Non-editable note explaining where the current branch leads."""
+
+    def __init__(self, branch, parent_branch, parent: Optional[QWidget] = None):
+        super().__init__(parent)
+        self.branch = branch
+        self.setObjectName("branchExitHint")
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Minimum)
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(18, 11, 18, 11)
+        layout.setSpacing(12)
+        layout.addWidget(
+            VectorIcon("branch", theme.mix(branch.color, theme.INK, 0.25), 18),
+            0,
+            Qt.AlignVCenter,
+        )
+
+        text_column = QVBoxLayout()
+        text_column.setSpacing(1)
+        heading = QLabel(
+            tr("OPTIONAL SCENE") if branch.kind == BRANCH_OPTIONAL else tr("STORY BRANCH")
+        )
+        heading.setObjectName("branchExitEyebrow")
+        text_column.addWidget(heading)
+        if branch.ending == BRANCH_END:
+            text = tr("The story ends here.")
+        elif branch.ending == BRANCH_CHOICE:
+            text = tr(
+                "The story returns to the choice in “{name}”.",
+                name=parent_branch.name,
+            )
+        elif branch.ending == BRANCH_JOIN:
+            text = tr(
+                "The story continues in “{name}” after the choice.",
+                name=parent_branch.name,
+            )
+        else:  # pragma: no cover - rejected by the storage layer
+            text = ""
+        body = QLabel(text)
+        body.setObjectName("branchExitText")
+        body.setWordWrap(True)
+        text_column.addWidget(body)
+        layout.addLayout(text_column, 1)
+        self.setAccessibleName(f"{heading.text()}. {text}")
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing, True)
+        rect = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+        path = QPainterPath()
+        path.addRoundedRect(rect, 16, 16)
+        painter.fillPath(path, QColor(theme.tint(self.branch.color, 0.94)))
+        painter.setPen(QPen(QColor(theme.mix(self.branch.color, "#FFFFFF", 0.5)), 1.1))
+        painter.setBrush(Qt.NoBrush)
+        painter.drawPath(path)
+        painter.end()
+
+
 class ChatView(QWidget):
     branchChipRequested = pyqtSignal(str)
     collapseRequested = pyqtSignal(str)
@@ -349,6 +408,7 @@ class ChatView(QWidget):
         self.visible_ids: list[str] = []
         self.empty_state: Optional[EmptyState] = None
         self.empty_branch_hint: Optional[EmptyBranchHint] = None
+        self.exit_hint: Optional[BranchExitHint] = None
         self._pending_scroll: Optional[tuple[str, int, Optional[str]]] = None
         self._build_ui()
 
@@ -406,6 +466,7 @@ class ChatView(QWidget):
         self.visible_ids.clear()
         self.empty_state = None
         self.empty_branch_hint = None
+        self.exit_hint = None
 
     def render(
         self,
@@ -451,6 +512,12 @@ class ChatView(QWidget):
                 hint = EmptyBranchHint(current_branch)
                 self.empty_branch_hint = hint
                 self.content_layout.addWidget(hint)
+
+        if current_branch.id != ROOT_BRANCH_ID:
+            parent_branch = store.get_branch(current_branch.parent_branch_id)
+            exit_hint = BranchExitHint(current_branch, parent_branch)
+            self.exit_hint = exit_hint
+            self.content_layout.addWidget(exit_hint)
 
         self.content_layout.addStretch(1)
         self.content.updateGeometry()

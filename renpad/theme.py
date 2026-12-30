@@ -481,6 +481,16 @@ QLabel#emptyBranchText {{
     color: #77857D;
     font-size: 12px;
 }}
+QLabel#branchExitEyebrow {{
+    color: #68776E;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 1px;
+}}
+QLabel#branchExitText {{
+    color: #46564F;
+    font-size: 12px;
+}}
 QLabel#emptyStateTitle {{
     color: {INK};
     font-size: 29px;
@@ -676,6 +686,31 @@ QLineEdit#dialogInput:hover {{
 QLineEdit#dialogInput:focus {{
     border: 2px solid #467863;
     padding: 9px 11px;
+}}
+QRadioButton#dialogRadio {{
+    color: #33443C;
+    background: transparent;
+    spacing: 8px;
+    padding: 3px 0;
+    font-size: 13px;
+}}
+QRadioButton#dialogRadio::indicator {{
+    width: 16px;
+    height: 16px;
+    border: 1px solid #C5BCAE;
+    border-radius: 8px;
+    background-color: #FFFDF8;
+}}
+QRadioButton#dialogRadio::indicator:hover {{
+    border-color: #467863;
+}}
+QRadioButton#dialogRadio::indicator:checked {{
+    border: 1px solid #2F5D50;
+    background-color: qradialgradient(
+        cx:0.5, cy:0.5, radius:0.5, fx:0.5, fy:0.5,
+        stop:0 #FFFFFF, stop:0.34 #FFFFFF,
+        stop:0.40 #2F5D50, stop:1 #2F5D50
+    );
 }}
 QLabel#errorLabel {{
     color: {DANGER};

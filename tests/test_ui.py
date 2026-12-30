@@ -35,7 +35,15 @@ from renpad.i18n import (  # noqa: E402
 )
 from renpad.main_window import MainWindow  # noqa: E402
 from renpad.rpy_dialog import RpyExportDialog  # noqa: E402
-from renpad.storage import ROOT_BRANCH_ID, Store  # noqa: E402
+from renpad.storage import (  # noqa: E402
+    BRANCH_CHOICE,
+    BRANCH_END,
+    BRANCH_JOIN,
+    BRANCH_OPTIONAL,
+    BRANCH_STORY,
+    ROOT_BRANCH_ID,
+    Store,
+)
 
 
 APP: QApplication = create_application()
@@ -374,6 +382,7 @@ class MainWindowTests(UITestCase):
         bottom = max(
             [card.geometry().bottom() for card in chat.cards.values()]
             + [bar.geometry().bottom() for bar in chat.bars.values()]
+            + ([chat.exit_hint.geometry().bottom()] if chat.exit_hint is not None else [])
         )
         self.assertLessEqual(abs(chat.content.height() - (bottom + chat.V_MARGIN)), 6)
         scrollbar = chat.scroll.verticalScrollBar()
@@ -389,12 +398,51 @@ class MainWindowTests(UITestCase):
         bottom = max(
             [card.geometry().bottom() for card in chat.cards.values()]
             + [bar.geometry().bottom() for bar in chat.bars.values()]
+            + ([chat.exit_hint.geometry().bottom()] if chat.exit_hint is not None else [])
         )
         self.assertLessEqual(abs(chat.content.height() - (bottom + chat.V_MARGIN)), 6)
         for card in chat.cards.values():
             self.assertGreaterEqual(card.width(), 500)
             self.assertLessEqual(card.geometry().right(), chat.content.width())
         self.assertLessEqual(chat.content.width(), chat.scroll.viewport().width())
+
+    def test_branch_exit_hint_reflects_type_and_target(self) -> None:
+        anchor = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Развилка.")
+        story = self.store.create_branch(
+            anchor.id,
+            "Сюжетная сцена",
+            "#3F7C85",
+            kind=BRANCH_STORY,
+            ending=BRANCH_JOIN,
+        )
+        self.store.add_message(story.id, self.alice.id, "Текст сюжетной сцены.")
+        optional = self.store.create_branch(
+            anchor.id,
+            "Побочная сцена",
+            "#B44F70",
+            kind=BRANCH_OPTIONAL,
+            ending=BRANCH_CHOICE,
+        )
+        self.store.add_message(optional.id, self.alice.id, "Текст побочной сцены.")
+        window = self.show_window()
+        window.select_branch(story.id)
+        self.wait()
+        self.assertIsNotNone(window.chat.exit_hint)
+        story_hint = window.chat.exit_hint.accessibleName().casefold()
+        self.assertIn("сюжетная ветка", story_hint)
+        self.assertIn("основная ветка", story_hint)
+        self.assertIn("после выбора", story_hint)
+
+        window.select_branch(optional.id)
+        self.wait()
+        optional_hint = window.chat.exit_hint.accessibleName().casefold()
+        self.assertIn("необязательная сцена", optional_hint)
+        self.assertIn("к выбору", optional_hint)
+        self.assertIn("основная ветка", optional_hint)
+
+        window.select_branch(ROOT_BRANCH_ID)
+        self.wait()
+        self.assertIsNone(window.chat.exit_hint)
 
     def test_empty_characters_disable_sending_and_offer_creation(self) -> None:
         for character in list(self.store.characters):
@@ -972,10 +1020,76 @@ class BranchDialogTests(UITestCase):
         self.assertEqual(branch.color, "#5E7D4F")
         self.assertEqual(branch.anchor_message_id, anchor.id)
         self.assertEqual(branch.parent_branch_id, ROOT_BRANCH_ID)
+        self.assertEqual((branch.kind, branch.ending), (BRANCH_STORY, BRANCH_END))
+        self.assertTrue(dialog.story_type_radio.isChecked())
+        self.assertTrue(dialog.story_end_radio.isChecked())
         self.assertEqual(self.raw()["branches"][-1]["name"], "Новая тропа")
         self.assertEqual(self.raw()["branches"][-1]["color"], "#5E7D4F")
+        self.assertEqual(self.raw()["branches"][-1]["kind"], BRANCH_STORY)
+        self.assertEqual(self.raw()["branches"][-1]["ending"], BRANCH_END)
         reloaded = Store(self.data_dir, seed_if_new=False)
         self.assertEqual(reloaded.get_branch(branch.id).name, "Новая тропа")
+
+    def test_create_optional_scene_returning_to_choice(self) -> None:
+        anchor = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Развилка.")
+        dialog = self._dialog(anchor_message_id=anchor.id)
+        self.assertTrue(dialog.story_type_radio.isChecked())
+        self.assertTrue(dialog.story_end_radio.isChecked())
+        dialog.optional_type_radio.click()
+        self.wait(40)
+        self.assertTrue(dialog.optional_type_radio.isChecked())
+        self.assertTrue(dialog.optional_choice_radio.isChecked())
+        self.assertTrue(dialog.optional_ending_panel.isVisible())
+        self.assertFalse(dialog.story_ending_panel.isVisible())
+        dialog.name_input.setText("Кафе")
+        dialog._set_color("#B44F70")
+        dialog.save_button.click()
+        self.wait(60)
+        self.assertEqual(dialog.result(), QDialog.Accepted)
+        branch = self.store.get_branch(dialog.result_branch_id)
+        self.assertEqual((branch.kind, branch.ending), (BRANCH_OPTIONAL, BRANCH_CHOICE))
+        saved = self.raw()["branches"][-1]
+        self.assertEqual((saved["kind"], saved["ending"]), (BRANCH_OPTIONAL, BRANCH_CHOICE))
+
+    def test_create_optional_scene_continuing_after_the_choice(self) -> None:
+        anchor = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Развилка.")
+        dialog = self._dialog(anchor_message_id=anchor.id)
+        dialog.optional_type_radio.click()
+        dialog.optional_join_radio.click()
+        self.wait(30)
+        dialog.name_input.setText("Кафе")
+        dialog._set_color("#A87427")
+        dialog.save_button.click()
+        self.wait(60)
+        self.assertEqual(dialog.result(), QDialog.Accepted)
+        branch = self.store.get_branch(dialog.result_branch_id)
+        self.assertEqual((branch.kind, branch.ending), (BRANCH_OPTIONAL, BRANCH_JOIN))
+
+    def test_edit_branch_type_and_ending(self) -> None:
+        anchor = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Развилка.")
+        branch = self.store.create_branch(
+            anchor.id,
+            "Кафе",
+            "#B44F70",
+            kind=BRANCH_OPTIONAL,
+            ending=BRANCH_CHOICE,
+        )
+        dialog = self._dialog(branch_id=branch.id)
+        self.assertTrue(dialog.optional_type_radio.isChecked())
+        self.assertTrue(dialog.optional_choice_radio.isChecked())
+        dialog.story_type_radio.click()
+        self.wait(30)
+        self.assertTrue(dialog.story_ending_panel.isVisible())
+        self.assertFalse(dialog.optional_ending_panel.isVisible())
+        self.assertTrue(dialog.story_end_radio.isChecked())
+        dialog.story_join_radio.click()
+        dialog.save_button.click()
+        self.wait(60)
+        self.assertEqual(dialog.result(), QDialog.Accepted)
+        updated = self.store.get_branch(branch.id)
+        self.assertEqual((updated.kind, updated.ending), (BRANCH_STORY, BRANCH_JOIN))
+        saved = self.raw()["branches"][-1]
+        self.assertEqual((saved["kind"], saved["ending"]), (BRANCH_STORY, BRANCH_JOIN))
 
     def test_duplicate_or_empty_branch_name_shows_error(self) -> None:
         anchor = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Развилка.")
@@ -1022,6 +1136,7 @@ class BranchDialogTests(UITestCase):
         root_dialog = self._dialog(branch_id=ROOT_BRANCH_ID)
         self.assertEqual(root_dialog.name_input.text(), "Основная ветка")
         self.assertFalse(hasattr(root_dialog, "delete_button"))
+        self.assertFalse(hasattr(root_dialog, "optional_type_radio"))
         root_dialog.name_input.setText("У костра")
         root_dialog._set_color("#2F5D50")
         root_dialog.save_button.click()

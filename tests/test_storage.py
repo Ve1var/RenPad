@@ -12,6 +12,11 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from renpad.storage import (
+    BRANCH_CHOICE,
+    BRANCH_END,
+    BRANCH_JOIN,
+    BRANCH_OPTIONAL,
+    BRANCH_STORY,
     ROOT_BRANCH_ID,
     CorruptDataError,
     Store,
@@ -53,7 +58,9 @@ class StorageTestCase(unittest.TestCase):
         self.assertEqual(self.store.messages, [])
         self.assertEqual(self.store.get_branch(ROOT_BRANCH_ID).parent_branch_id, None)
         raw = self._raw()
-        self.assertEqual(raw["version"], 1)
+        self.assertEqual(raw["version"], 2)
+        self.assertEqual(self.store.get_branch(ROOT_BRANCH_ID).kind, BRANCH_STORY)
+        self.assertEqual(self.store.get_branch(ROOT_BRANCH_ID).ending, BRANCH_END)
         self.assertEqual(len(raw["characters"]), 2)
         self.assertEqual(raw["messages"], [])
         self.assertEqual(list(self.data_dir.glob("*.tmp")), [])
@@ -182,6 +189,74 @@ class StorageTestCase(unittest.TestCase):
         self.assertEqual(self.store.suggest_branch_name(), "Ветка 1")
         self.store.create_branch(root_msg.id, "Ветка 1", "#7A5EA8")
         self.assertEqual(self.store.suggest_branch_name(), "Ветка 2")
+
+    def test_branch_kind_and_ending_combinations_are_saved_and_validated(self) -> None:
+        anchor = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Развилка")
+        story = self.store.create_branch(
+            anchor.id, "Сюжет", "#3F7C85", kind=BRANCH_STORY, ending=BRANCH_JOIN
+        )
+        optional = self.store.create_branch(
+            anchor.id, "Сцена", "#B44F70", kind=BRANCH_OPTIONAL
+        )
+        self.assertEqual(story.kind, BRANCH_STORY)
+        self.assertEqual(story.ending, BRANCH_JOIN)
+        self.assertEqual(optional.kind, BRANCH_OPTIONAL)
+        self.assertEqual(optional.ending, BRANCH_CHOICE)
+
+        saved = self._raw()["branches"][-2:]
+        self.assertEqual([item["kind"] for item in saved], [BRANCH_STORY, BRANCH_OPTIONAL])
+        self.assertEqual([item["ending"] for item in saved], [BRANCH_JOIN, BRANCH_CHOICE])
+        reloaded = Store(self.data_dir, seed_if_new=False)
+        self.assertEqual(reloaded.get_branch(story.id).ending, BRANCH_JOIN)
+        self.assertEqual(reloaded.get_branch(optional.id).kind, BRANCH_OPTIONAL)
+
+        updated = self.store.update_branch(
+            optional.id, kind=BRANCH_STORY, ending=BRANCH_JOIN
+        )
+        self.assertEqual((updated.kind, updated.ending), (BRANCH_STORY, BRANCH_JOIN))
+        # Changing only the type adjusts an ending that is no longer valid.
+        self.store.update_branch(optional.id, ending=BRANCH_END)
+        changed = self.store.update_branch(optional.id, kind=BRANCH_OPTIONAL)
+        self.assertEqual((changed.kind, changed.ending), (BRANCH_OPTIONAL, BRANCH_CHOICE))
+
+        for kind, ending in (
+            (BRANCH_STORY, BRANCH_CHOICE),
+            (BRANCH_OPTIONAL, BRANCH_END),
+            ("unknown", BRANCH_END),
+            (BRANCH_STORY, "unknown"),
+        ):
+            with self.subTest(kind=kind, ending=ending), self.assertRaises(ValidationError):
+                self.store.create_branch(
+                    anchor.id, f"Некорректная {kind} {ending}", "#5E7D4F", kind=kind, ending=ending
+                )
+
+        with self.assertRaises(ValidationError):
+            self.store.update_branch(ROOT_BRANCH_ID, kind=BRANCH_OPTIONAL)
+        with self.assertRaises(ValidationError):
+            self.store.update_branch(ROOT_BRANCH_ID, ending=BRANCH_JOIN)
+        root = self.store.get_branch(ROOT_BRANCH_ID)
+        self.assertEqual((root.kind, root.ending), (BRANCH_STORY, BRANCH_END))
+
+    def test_legacy_version_1_is_migrated_to_story_branches(self) -> None:
+        message = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Развилка")
+        branch = self.store.create_branch(message.id, "Старая ветка", "#3F7C85")
+        raw = self._raw()
+        raw["version"] = 1
+        for item in raw["branches"]:
+            item.pop("kind", None)
+            item.pop("ending", None)
+        (self.data_dir / "data.json").write_text(
+            json.dumps(raw, ensure_ascii=False), encoding="utf-8"
+        )
+
+        migrated = Store(self.data_dir, seed_if_new=False)
+        restored = migrated.get_branch(branch.id)
+        self.assertEqual((restored.kind, restored.ending), (BRANCH_STORY, BRANCH_END))
+        self.assertEqual(len(migrated.messages), 1)
+        saved = self._raw()
+        self.assertEqual(saved["version"], 2)
+        self.assertEqual(saved["branches"][-1]["kind"], BRANCH_STORY)
+        self.assertEqual(saved["branches"][-1]["ending"], BRANCH_END)
 
     def test_branch_and_character_names_are_unique_case_insensitive(self) -> None:
         root_msg = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Развилка")
