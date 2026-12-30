@@ -1,10 +1,100 @@
+# ---------------------------------------------------------------------------
+# Python caches and test tooling
+# ---------------------------------------------------------------------------
 __pycache__/
 *.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.nox/
+
+# ---------------------------------------------------------------------------
+# Virtual environments
+# ---------------------------------------------------------------------------
 .venv/
+venv/
+env/
+ENV/
+
+# ---------------------------------------------------------------------------
+# PyInstaller and packaging staging
+# ---------------------------------------------------------------------------
+build/
+dist/
+*.egg-info/
+.eggs/
+wheels/
+main.spec
+
+# The compiled portable build is produced locally and uploaded to GitHub
+# Releases as a ZIP archive. Keep release/RenPad/README.md, RELEASE_NOTES.md,
+# LICENSE, SOURCE_OFFER.md, THIRD_PARTY_NOTICES.md and licenses/ under version
+# control, but never commit the generated binaries or archives.
+*.exe
+*.dll
+*.pyd
+*.so
+*.dylib
+*.pdb
+*.zip
+*.7z
+*.rar
+*.tar
+*.tar.gz
+release/RenPad/_internal/
+release/RenPad/RenPad.exe
+release/RenPad/licenses/*.tmp
+
+# ---------------------------------------------------------------------------
+# Local application data and generated story output
+# ---------------------------------------------------------------------------
+data/
+local-data/
+userdata/
+exports/
+data.json
+settings.json
+data.corrupt-*.json
+*.rpyc
+
+# ---------------------------------------------------------------------------
+# Project-local temporary files (tests, screenshots, experiments)
+# ---------------------------------------------------------------------------
 .work/
 .test-tmp/
 .screenshots-tmp/
-dist/
-build/
-*.spec
-local-data/
+.shots-tmp/
+.launch-test/
+.geom-*/
+*.log
+*.tmp
+*.bak
+*.orig
+*~
+
+# ---------------------------------------------------------------------------
+# Secrets and local licenses
+# ---------------------------------------------------------------------------
+.env
+.env.*
+*.key
+*.pem
+*.p12
+*.pfx
+*.lic
+pyqt-license*
+
+# ---------------------------------------------------------------------------
+# IDE and operating system files
+# ---------------------------------------------------------------------------
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini
