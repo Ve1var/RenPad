@@ -1,38 +1,56 @@
-# Ветвь — ветвящиеся диалоги
+**English** | [Русский — README_RU.md](README_RU.md)
 
-«Ветвь» — локальное настольное приложение для переписки, в которой от любого сообщения можно провести новую ветку, назвать её по-своему и раскрасить в свой цвет. Персонажи, сообщения, ветки и их цвета хранятся рядом, в одном файле `data.json`, и сохраняются автоматически после каждого действия.
+# «Ветвь» — Branching Dialogues
 
-Историю можно импортировать в **Ren’Py**: кнопка «Импорт в Ren’Py» формирует `.rpy` с персонажами, репликами, `menu`, метками и переходами. Экспортируются только текст и рабочие ветки — без фонов, изображений и звука.
+«Ветвь» (Vetv, “Branch”) is a local desktop application for conversations that can grow in several directions. Any message can start a new branch with its own name and color. Characters, messages, branches and colors live together in a single `data.json` file and are saved automatically after every action.
 
-Приложение написано на Python с интерфейсом на PyQt5. Все элементы оформления — векторные: иконки собраны из SVG-путей, аватары, логотип, разделители веток, фон и пустые состояния рисуются через `QPainter`. В интерфейсе нет растровых изображений.
+The story can also be imported into **Ren’Py**: the **“Импорт в Ren’Py”** button generates a `.rpy` script with characters, dialogue lines, `menu` blocks, labels and jumps. Only text and working branches are exported — no backgrounds, images or sound.
 
-![Главное окно «Ветви»: три ветки после сообщения и дерево веток слева](docs/screenshots/main.png)
+The app is written in Python with a PyQt5 interface. The user interface is currently in Russian. Every interface element is vector-based: icons are built from SVG paths, while avatars, the logo, branch connectors, the background and empty states are drawn with `QPainter`. No raster assets are used in the interface.
 
-## Возможности
+![The main «Ветвь» window: three branches after a message and the branch tree on the left](docs/screenshots/main.png)
 
-1. **Поле ввода и выбор автора.** Внизу окна — поле сообщения, кнопка «Отправить» и выпадающий список «От имени» с аватарами персонажей. `Enter` отправляет сообщение, `Shift+Enter` добавляет новую строку.
-2. **Отдельное окно персонажей.** Кнопка «Персонажи» в шапке или на боковой панели открывает отдельное окно. У персонажа есть имя, роль/подпись, цвет (12 готовых оттенков или любой свой через системный выбор цвета) и один из пяти векторных значков. Здесь же показывается мини-превью, как персонаж будет выглядеть в переписке. **Роль или подпись — это имя `define` для Ren’Py:** только латинские буквы, цифры и `_`, начиная с буквы или `_`; имя обязательно и уникально среди всех персонажей (без учёта регистра).
-3. **Лента сообщений.** Вертикальная прокручиваемая лента с карточками: цветной аватар, имя, роль, время, цветная полоса-акцент. Заголовки веток в шапке и в списке слева окрашиваются в производные от цвета ветки оттенки с сохранением контраста. Текст сообщения можно выделять мышью и копировать, а кнопка «Копировать» копирует сообщение целиком. Кнопка «Изменить» открывает встроенный редактор.
-4. **Автосохранение.** Каждое отправленное сообщение сразу записывается в `data.json` вместе с текстом, автором, его именем, ролью (именем `define`), цветом, значком, временем, веткой и предыдущим сообщением. Редактирование, переименование веток, смена цветов и персонажей тоже сохраняются сразу.
-5. **Ветки после выбранного сообщения.** Кнопка «Ветка» есть у каждого сообщения. Она открывает окно, где задаются название и цвет. Ветки могут быть вложенными: новая ветка создаётся от сообщения внутри уже существующей ветки. Название и цвет можно поменять позже через карандаш в шапке или меню «…» в списке слева.
-6. **Кнопки веток под сообщением.** После сообщения-развилки показывается столько кнопок, сколько веток от него создано. Активная ветка залита своим цветом, остальные — его светлым оттенком. Нажатие на кнопку открывает соответствующую ветку, нажатие на другую кнопку закрывает прежнюю и открывает новую. Нажатие на само сообщение-развилку скрывает раскрытые под ним ветки, оставляя кнопки на месте. Если кнопки не помещаются в строку, они переносятся на следующую.
-7. **Список всех веток слева.** Вертикальный список обновляется сразу после создания, переименования или удаления ветки. Вложенность показана отступами и линиями-проводниками, цвет — точкой и акцентной полосой, число сообщений — справа. Клик по строке открывает нужную ветку и всю цепочку её родителей.
-8. **Импорт в Ren’Py.** Отдельная кнопка «Импорт в Ren’Py» в шапке открывает окно с предпросмотром полного `.rpy`, счётчиками и флажком `label start`. Файл сохраняется в UTF-8 атомарно; персонажи, реплики, `menu` и переходы генерируются отдельным модулем `branchtalk/rpy_export.py`.
+## Table of Contents
 
-Дополнительно:
+- [Features](#features)
+- [Quick Start](#quick-start)
+- [Usage](#usage)
+  - [Characters](#characters)
+  - [Messages](#messages)
+  - [Branches](#branches)
+- [Import into Ren’Py (.rpy)](#import-into-renpy-rpy)
+- [Data Storage](#data-storage)
+- [Vector Graphics](#vector-graphics)
+- [Project Structure](#project-structure)
+- [Tests](#tests)
+- [Licenses](#licenses)
+- [Screenshots](#screenshots)
 
-- у каждой ветки и персонажа есть проверка имени: пустые имена и дубликаты (без учёта регистра) не сохраняются;
-- роль персонажа проверяется как идентификатор Python/Ren’Py: кириллица, пробелы, дефис, имя с цифры, ключевые слова (`class`, `for`, …) и служебные имена (`menu`, `label`, `renpy`, `Character`, `narrator`, …) отклоняются с понятной ошибкой;
-- сообщение нельзя сохранить пустым; при редактировании `Ctrl+Enter` сохраняет, `Esc` отменяет;
-- удаление персонажа не удаляет его сообщения — в них остаётся сохранённый снимок автора;
-- при изменении карточки персонажа его имя, роль (имя `define`), цвет и значок обновляются во всех его сообщениях;
-- корневую ветку можно переименовать и перекрасить, но нельзя удалить;
-- удаление ветки удаляет и вложенные в неё ветки, и их сообщения — только после подтверждения с указанием количества;
-- если удалить всех персонажей, отправка блокируется до создания нового, а уже набранный текст остаётся в поле.
+## Features
 
-## Быстрый старт
+1. **Message input and author selection.** At the bottom of the window there is a message field, a “Send” button and an “On behalf of” drop-down with character avatars. `Enter` sends the message; `Shift+Enter` inserts a new line.
+2. **Separate character window.** The “Персонажи” button in the header or on the sidebar opens a separate window. Each character has a name, a role/caption, a color (12 presets or any custom color from the system color picker) and one of five vector glyphs. A live preview shows how the character will look in the conversation. **The role/caption is the Ren’Py `define` name:** Latin letters, digits and `_` only, starting with a letter or `_`; it is required and unique among all characters, case-insensitively.
+3. **Message feed.** A vertical scrollable feed of cards: a colored avatar, name, role, time and a colored accent bar. Branch headings in the top bar and the left list are tinted from the branch color while preserving contrast. Message text can be selected and copied with the mouse, and the “Copy” button copies the whole message. The “Edit” button opens an inline editor.
+4. **Autosave.** Every sent message is immediately written to `data.json` together with its text, author, author name, role (the `define` name), color, glyph, timestamp, branch and parent message. Edits, branch renames and character changes are saved immediately as well.
+5. **Branches after any chosen message.** Every message has a “Branch” button that opens a dialog for the branch name and color. Branches can be nested: a new branch can start from a message inside an existing branch. Names and colors can be changed later with the pencil in the header or the “…” menu in the left list.
+6. **Branch buttons under the message.** A branching message shows exactly as many buttons as there are branches created from it. The active branch is filled with its own color; the others use a light tint. Clicking a button opens that branch; clicking another button closes the previous branch and opens the new one. Clicking the branching message itself hides the open branches while leaving the buttons in place. Buttons wrap onto new rows when they do not fit.
+7. **All branches in the left sidebar.** The vertical list updates immediately after a branch is created, renamed or deleted. Nesting is shown with indentation and guide lines, color with a dot and accent bar, and the message count on the right. Clicking a row opens that branch and its full parent chain.
+8. **Import into Ren’Py.** A separate “Импорт в Ren’Py” button in the header opens a window with a full `.rpy` preview, counters and a `label start` checkbox. The file is saved as UTF-8 atomically; characters, dialogue, `menu` blocks and jumps are generated by the dedicated module `branchtalk/rpy_export.py`.
 
-Требуется Python 3.10+ и PyQt5 5.15.x.
+Additional behavior:
+
+- branch and character names are validated: empty names and case-insensitive duplicates are rejected;
+- a character role is validated as a Python/Ren’Py identifier: Cyrillic, spaces, hyphens, a leading digit, keywords (`class`, `for`, …) and reserved names (`menu`, `label`, `renpy`, `Character`, `narrator`, …) are rejected with a clear message;
+- messages cannot be empty; in the editor, `Ctrl+Enter` saves and `Esc` cancels;
+- deleting a character does not delete their messages — the saved author snapshot remains in each message;
+- editing a character updates their name, role (`define` name), color and glyph in all their messages;
+- the root branch can be renamed and recolored but cannot be deleted;
+- deleting a branch also deletes its nested branches and their messages, only after a confirmation that shows the counts;
+- if all characters are deleted, sending is disabled until a new character is created; the already typed text stays in the input field.
+
+## Quick Start
+
+Requirements: Python 3.10+ and PyQt5 5.15.x.
 
 ### Windows
 
@@ -43,7 +61,7 @@ python -m pip install -r requirements.txt
 python main.py
 ```
 
-Если окружение уже настроено, можно запустить `run.bat` или просто `python main.py`.
+If the environment is already configured, run `run.bat` or simply `python main.py`.
 
 ### Linux / macOS
 
@@ -54,85 +72,85 @@ python -m pip install -r requirements.txt
 python main.py
 ```
 
-### Демонстрационная история
+### Demo Story
 
 ```powershell
 python main.py --demo
 ```
 
-Флаг `--demo` создаёт пример с тремя персонажами, шестью ветками и вложенными развилками в подпапке `demo` и не смешивает его с основными данными. Пример сохраняется между запусками, его можно свободно менять.
+`--demo` creates a sample with three characters, six branches and nested forks in a `demo` subfolder and does not mix it with the main data. The sample persists between runs and can be edited freely.
 
-### Параметры командной строки
+### Command-Line Options
 
-| Параметр | Назначение |
+| Option | Purpose |
 |---|---|
-| `--data-dir ПАПКА` | Хранить `data.json` в указанной папке. Удобно для переносимой версии или второго профиля. |
-| `--demo` | Открыть демонстрационное пространство в подпапке `demo`. |
-| `--version` | Показать версию. |
-| `-h`, `--help` | Показать справку. |
+| `--data-dir DIR` | Store `data.json` in the given folder. Useful for a portable copy or a second profile. |
+| `--demo` | Open the demo workspace in the `demo` subfolder. |
+| `--version` | Print the version. |
+| `-h`, `--help` | Show help. |
 
-## Как пользоваться
+## Usage
 
-### Персонажи
+### Characters
 
-1. Нажмите «Персонажи» в шапке или на тёмной панели слева.
-2. В отдельном окне выберите существующего персонажа или нажмите «Новый персонаж».
-3. Заполните имя. В поле «Роль или подпись · имя в Ren’Py» укажите латинский идентификатор, например `iskra` или `guide_2`: он станет именем `define` в `.rpy`. Учитывайте, что:
-   - допустимы только латинские буквы, цифры и `_`; первый символ — буква или `_`;
-   - имя не должно совпадать с ролью другого персонажа, даже в другом регистре;
-   - ключевые слова Python и служебные имена Ren’Py (`menu`, `label`, `renpy`, `Character`, `narrator` и др.) заняты.
-   Выберите цвет и значок. Превью внизу карточки сразу показывает результат.
-4. Нажмите «Создать персонажа» / «Сохранить изменения». Изменения попадут в `data.json`, а список «От имени» в главном окне обновится.
+1. Click “Персонажи” in the header or on the dark sidebar.
+2. In the separate window, choose an existing character or click “Новый персонаж”.
+3. Enter a name. In “Роль или подпись · имя в Ren’Py”, enter a Latin identifier such as `iskra` or `guide_2`; it becomes the `define` name in `.rpy`:
+   - only Latin letters, digits and `_` are allowed; the first character must be a letter or `_`;
+   - the role must not match another character’s role, even in a different case;
+   - Python keywords and Ren’Py reserved names (`menu`, `label`, `renpy`, `Character`, `narrator`, etc.) are not allowed.
+   Choose a color and glyph. The preview at the bottom of the card shows the result immediately.
+4. Click “Создать персонажа” / “Сохранить изменения”. The changes go into `data.json`, and the “On behalf of” list in the main window updates.
 
-При первом запуске уже есть два персонажа-примера — «Искра» (роль `iskra`) и «Маяк» (роль `mayak`). Их можно переименовать, перекрасить или удалить. В демо-истории есть также «Тихий Ветер» с ролью `wind`.
+On first launch there are two starter characters: «Искра» (role `iskra`) and «Маяк» (role `mayak`). They can be renamed, recolored or deleted. The demo story also includes «Тихий Ветер» with the role `wind`.
 
-Если в старом файле `data.json` у персонажа осталась кириллическая роль, приложение по-прежнему откроет данные, но импорт в `.rpy` заблокирует и покажет, какого персонажа нужно исправить.
+If an older `data.json` still has a Cyrillic role, the app opens the data but blocks export to `.rpy` and shows which character needs to be fixed.
 
-![Окно персонажей](docs/screenshots/characters.png)
+![Character window](docs/screenshots/characters.png)
 
-### Сообщения
+### Messages
 
-1. В списке «От имени» выберите, кто говорит.
-2. Наберите текст и нажмите `Enter` или кнопку «Отправить».
-3. Под каждым сообщением доступны действия:
-   - **Копировать** — весь текст в буфер обмена; также можно выделить часть текста мышью и нажать `Ctrl+C`;
-   - **Изменить** — редактор прямо в карточке; сохраните кнопкой или `Ctrl+Enter`, отмените кнопкой или `Esc`;
-   - **Ветка** — создать новое ответвление после этого сообщения.
+1. Choose who is speaking in the “On behalf of” list.
+2. Type the text and press `Enter` or click “Send”.
+3. Each message offers:
+   - **Copy** — the whole text to the clipboard; you can also select part of the text with the mouse and press `Ctrl+C`;
+   - **Edit** — an inline editor; save with the button or `Ctrl+Enter`, cancel with the button or `Esc`;
+   - **Branch** — create a new branch after this message.
 
-### Ветки
+### Branches
 
-- Нажмите «Ветка» под нужным сообщением, введите название и выберите цвет. Новая ветка сразу открывается; под сообщением появляется её кнопка, а внизу — подсказка «Ветка пока пуста» до первого сообщения.
-- Кнопки под сообщением переключают ветки: открыта всегда только одна ветка-продолжение на каждом узле. Активная кнопка залита цветом ветки.
-- Чтобы свернуть раскрытые ветки, нажмите на сообщение-развилку (не на кнопку и не на действие). Текст при этом можно по-прежнему выделять: если после нажатия осталось выделение, сворачивание не срабатывает.
-- Вложенная ветка создаётся так же: нажмите «Ветка» на сообщении внутри уже открытой ветки.
-- Переименовать ветку или сменить цвет: карандаш рядом с заголовком текущей ветки либо «…» в строке ветки слева → «Настроить ветку…».
-- Удалить ветку: «…» слева → «Удалить ветку» или «Настроить ветку…» → «Удалить ветку». Вложенные ветки и их сообщения удаляются вместе с ней после подтверждения.
+- Click “Branch” under the desired message, enter a name and pick a color. The new branch opens immediately; its button appears under the message, and a “This branch is empty” hint is shown until the first message is sent.
+- Buttons under a message switch branches: only one continuation branch is open at each node. The active button is filled with the branch color.
+- To collapse open branches, click the branching message itself (not a button or an action). Text selection still works: if a selection remains after the click, collapsing does not happen.
+- A nested branch is created in the same way: click “Branch” on a message inside an already open branch.
+- Rename a branch or change its color via the pencil next to the current branch title, or “…” in the left list → “Configure branch…”.
+- Delete a branch via “…” → “Delete branch”, or “Configure branch…” → “Delete branch”. Nested branches and their messages are deleted with it after confirmation.
 
-![Вложенная ветка: активная кнопка и три уровня дерева слева](docs/screenshots/branch-nested.png)
+![Nested branch: the active button and a three-level tree on the left](docs/screenshots/branch-nested.png)
 
-## Импорт в Ren’Py (.rpy)
+## Import into Ren’Py (.rpy)
 
-Нажмите **«Импорт в Ren’Py»** в шапке главного окна. Откроется окно с предпросмотром будущего `.rpy`, количеством персонажей, веток и сообщений, а также флажком «Добавить `label start` (для нового проекта)».
+Click **“Импорт в Ren’Py”** in the main window header. A dialog opens with a preview of the future `.rpy`, counters for characters, branches and messages, and the checkbox “Add `label start` (for a new project)”.
 
-![Окно импорта в Ren’Py с предпросмотром .rpy](docs/screenshots/rpy-export.png)
+![Ren’Py import dialog with a .rpy preview](docs/screenshots/rpy-export.png)
 
-### Что попадает в файл
+### What Goes into the File
 
-- **Персонажи.** Для каждого активного персонажа создаётся строка вида:
+- **Characters.** Every active character gets a line like:
 
   ```renpy
   define iskra = Character("Искра", who_color="#CC6447")
   ```
 
-  Имя `define` берётся из поля «Роль или подпись», отображаемое имя — из поля «Имя», цвет — из выбранного цвета персонажа. Значок и человекочитаемая подпись в `.rpy` не переносятся: стандартный `Character` их не показывает. Если персонажа удалили после отправки его сообщений, экспортёр создаёт для него отдельный `define` из сохранённого снимка; при совпадении роли с новым персонажем добавляется суффикс (`iskra_2`), чтобы реплики не перепутались.
-- **Сообщения.** Каждое сообщение становится репликой:
+  The `define` name comes from “Role or caption”, the display name from “Name”, and the color from the character’s color. The glyph and human-readable caption are not transferred to `.rpy`: the standard `Character` does not display them. If a character was deleted after sending messages, the exporter creates a separate `define` from the saved snapshot; if its role collides with a new character, a suffix is added (`iskra_2`) so the lines never get mixed up.
+- **Messages.** Every message becomes a say statement:
 
   ```renpy
   iskra "Слева шумит море, справа поднимается лес."
   ```
 
-  Кавычки, обратные слэши, переводы строк, `[`, `{` и `%` экранируются, чтобы обычный текст не превратился в интерполяцию или текстовый тег Ren’Py. Подробнее об этих символах — в [документации Ren’Py по тексту](https://www.renpy.org/doc/html/text.html).
-- **Ветки.** После сообщения-развилки создаётся `menu` с вариантами по названиям веток. Каждый вариант делает `jump` на свою метку:
+  Quotes, backslashes, newlines, `[`, `{` and `%` are escaped so plain text cannot turn into Ren’Py interpolation or text tags. See the [Ren’Py text documentation](https://www.renpy.org/doc/html/text.html) for these characters.
+- **Branches.** A branching message produces a `menu` with one choice per branch. Each choice jumps to its own label:
 
   ```renpy
   label start:
@@ -154,59 +172,59 @@ python main.py --demo
       return
   ```
 
-  В отличие от приложения, в Ren’Py игрок выбирает один вариант, и выполняется только выбранная ветка. Содержимое остальных веток в `menu` не вставляется — только переходы на их метки.
+  Unlike the viewer app, Ren’Py executes only the selected choice. The bodies of other branches are not inlined into `menu`; only jumps to their labels are generated.
 
-### Если у сообщения-развилки есть продолжение
+### When a Branching Message Has Its Own Continuation
 
-В «Ветви» ветку можно создать после любого сообщения, даже если у родительской ветки есть свои сообщения дальше. В Ren’Py после `menu` нужен выбор, поэтому экспортёр:
+In «Ветвь» a branch can start after any message, even if the parent branch has more messages after that point. Ren’Py requires a choice after `menu`, so the exporter:
 
-1. заканчивает текущую метку после `menu`;
-2. добавляет в меню вариант **«Продолжить»**, который ведёт на отдельную метку с оставшимся текстом родительской ветки;
-3. при необходимости повторяет это для следующих развилок.
+1. finishes the current label after the `menu`;
+2. adds a **“Продолжить”** (Continue) choice that jumps to a separate label containing the remaining parent branch text;
+3. repeats the same process for any later forks.
 
-Если развилка стоит на последнем сообщении ветки, пункта «Продолжить» нет — остаются только созданные пользователем ветки. Пустая ветка получает `pass` и `return`, чтобы метка была корректной.
+If the fork is at the last message of a branch, there is no “Continue” choice — only user-created branches are offered. An empty branch receives `pass` and `return` so its label remains valid.
 
-### Метки и запуск
+### Labels and Entry Point
 
-- Все метки получают префикс `vetv_`: корневая — `vetv_root`, ветки — `vetv_branch_1`, `vetv_branch_2`, … по порядку создания. Хвосты после развилок — `vetv_root_after_2` и т. п. Поэтому русские названия веток не попадают в имена меток и не могут сломать синтаксис.
-- **Флажок «Добавить label start»** включён по умолчанию. Он подходит для нового проекта: сохраните файл, положите его в папку `game/` проекта Ren’Py и запустите проект. Ren’Py сам скомпилирует `.rpy`.
-- Если файл добавляется в **существующий** проект, снимите флажок, чтобы не создать второй `label start`. В своём сценарии вызовите историю так:
+- Every label is prefixed with `vetv_`: the root is `vetv_root`, branches are `vetv_branch_1`, `vetv_branch_2`, … in creation order. Tails after forks look like `vetv_root_after_2`. Cyrillic branch names never enter label names and cannot break the syntax.
+- **“Add label start”** is checked by default. It suits a new project: save the file, put it into the `game/` folder of a Ren’Py project and run the project. Ren’Py compiles the `.rpy` automatically.
+- If you add the file to an **existing** project, uncheck the option to avoid a second `label start`. Invoke the story from your own script:
 
   ```renpy
   jump vetv_root
   ```
 
-  или `call vetv_root`, если после истории нужно вернуться в вызывающий сценарий.
+  or `call vetv_root` if control should return to the caller after the story.
 
-### Чего в файле нет
+### What Is Not Exported
 
-Экспорт намеренно ограничен текстом и ветками. В `.rpy` не будет:
+The export is intentionally limited to text and branches. The `.rpy` contains no:
 
-- фонов, спрайтов, изображений и аватаров;
-- музыки, звуков и голоса;
-- кастомных экранов, шрифтов, цветов кнопок выбора и оформления приложения;
-- переменных, условий, переходов, анимаций и произвольного Python-кода.
+- backgrounds, sprites, images or avatars;
+- music, sound effects or voice;
+- custom screens, fonts, choice-button colors or app styling;
+- variables, conditions, transitions, animations or arbitrary Python code.
 
-Цвета веток и значки персонажей остаются особенностями интерфейса «Ветви» и в стандартный сценарий Ren’Py не переносятся. Такой `.rpy` использует стандартное оформление Ren’Py и содержит только `define`, `label`, реплики, `menu`, `jump`, `return` и `pass`.
+Branch colors and character glyphs are features of the «Ветвь» interface and are not carried into a standard Ren’Py script. The generated `.rpy` uses Ren’Py’s default look and contains only `define`, `label`, say statements, `menu`, `jump`, `return` and `pass`.
 
-### Ошибки и сохранение
+### Errors and Saving
 
-- Если у активного персонажа роль не проходит проверку (например, осталась с прежней версии приложения), кнопка «Сохранить .rpy…» блокируется, в окне показывается список проблем, а кнопка «Исправить персонажей» открывает окно персонажей.
-- Файл записывается в UTF-8 атомарно: временный `.tmp`, `fsync`, затем замена целевого файла. Если запись не удалась, окно покажет ошибку и не станет делать вид, что файл сохранён.
-- После успешного сохранения можно нажать «Сохранить ещё раз» или изменить флажок `start` и собрать другой вариант.
-- Расширение `.rpy` подставляется автоматически, если вы не указали его в диалоге сохранения.
+- If an active character has an invalid role (for example, a leftover from an older app version), the “Save .rpy…” button is disabled, the dialog lists the problem, and “Fix characters” opens the character window.
+- The file is written atomically as UTF-8: a temporary `.tmp`, `fsync`, then replacement of the target. If writing fails, the dialog shows the error instead of pretending the file was saved.
+- After a successful save you can click “Save again”, or change the `start` checkbox and build another variant.
+- The `.rpy` extension is added automatically if you omit it in the save dialog.
 
-## Где хранятся данные
+## Data Storage
 
-| Система | Основной файл |
+| System | Main file |
 |---|---|
 | Windows | `%APPDATA%\Razvilka\data.json` |
 | macOS | `~/Library/Application Support/Razvilka/data.json` |
-| Linux | `$XDG_DATA_HOME/razvilka/data.json` или `~/.local/share/razvilka/data.json` |
+| Linux | `$XDG_DATA_HOME/razvilka/data.json` or `~/.local/share/razvilka/data.json` |
 
-Путь можно переопределить параметром `--data-dir` или переменной окружения `RAZVLIKA_DATA_DIR`. Точный путь к открытому файлу показан во всплывающей подсказке у надписи «Автосохранение включено».
+The path can be overridden with `--data-dir` or the `RAZVLIKA_DATA_DIR` environment variable. The exact path of the currently open file is shown in the tooltip of “Autosave enabled”.
 
-Файл имеет версию формата `1` и три основных списка:
+The file format is version `1` and has three main lists:
 
 ```json
 {
@@ -257,94 +275,126 @@ python main.py --demo
 }
 ```
 
-Структура дерева:
+Tree structure:
 
-- `branches` — дерево веток; у корневой ветки `id = "root"`, у остальных есть `parent_branch_id` и `anchor_message_id` — сообщение, после которого ветка начинается;
-- сообщения внутри одной ветки образуют линейную цепочку через `parent_id`; первое сообщение ветки ссылается на её `anchor_message_id`;
-- `author` в сообщении — снимок карточки автора на момент отправки; он остаётся, даже если персонажа удалить;
-- `role` — латинский идентификатор для `define` в Ren’Py; для активных персонажей он уникален без учёта регистра. Старые данные с кириллической ролью загружаются, но требуют исправления перед экспортом в `.rpy`;
-- `edited_at` заполняется при редактировании.
+- `branches` is the branch tree; the root branch has `id = "root"`, others have `parent_branch_id` and `anchor_message_id`, the message after which the branch starts;
+- messages inside one branch form a linear chain via `parent_id`; the first message of a branch points to its `anchor_message_id`;
+- `author` in a message is a snapshot of the author card; it stays even if the character is deleted;
+- `role` is the Latin identifier used for `define` in Ren’Py; active characters have unique roles (case-insensitive). Legacy data with a Cyrillic role still loads, but must be fixed before export to `.rpy`;
+- `edited_at` is filled in when the message is edited.
 
-Запись атомарная: сначала данные и `fsync` во временный `data.json.tmp`, затем `os.replace` на место `data.json`. Поэтому отправка сообщения не оставляет файл недописанным. Если `data.json` повреждён или имеет неизвестную версию, приложение при запуске сохраняет его как `data.corrupt-ГГГГММДД-ЧЧММСС.json`, начинает новое пространство и показывает уведомление. При штатной работе одного экземпляра приложения файл всегда согласован. Одновременную работу двух копий с одной папкой данных приложение не синхронизирует — для второго профиля используйте отдельный `--data-dir`.
+Saving is atomic: the data is written and `fsync`-ed to a temporary `data.json.tmp`, then `os.replace` moves it over `data.json`. A sent message therefore never leaves a half-written file. If `data.json` is corrupted or has an unknown version, the app backs it up as `data.corrupt-YYYYMMDD-HHMMSS.json`, starts a new workspace and shows a notice. A single running instance always keeps the file consistent. Two copies running concurrently against the same data folder are not synchronized — use a separate `--data-dir` for a second profile.
 
-## Векторная графика
+## Vector Graphics
 
-- `branchtalk/icons.py` — 32 SVG-иконки: ветка, отправка, копирование, редактирование, персонажи, файл `.rpy`, корзина, палитра, значки персонажей, предупреждения и другие. Каждая иконка — набор SVG-путей, который рендерится в нужный цвет и размер, в том числе с учётом High DPI.
-- `branchtalk/widgets.py` — векторные аватары (цветной круг + значок), логотип, цветные точки, соединитель веток и карточки сообщений (рисуются в `paintEvent`).
-- `branchtalk/chat.py` — фон ленты с сеткой из точек и мягкими цветовыми пятнами, иллюстрация пустого состояния, плашка пустой ветки.
-- `branchtalk/dialogs.py` — векторные образцы цветов с галочкой, кнопки выбора значка, бейджи подтверждений.
-- `branchtalk/rpy_dialog.py` — векторный флажок, иконка кнопки импорта, тёмный предпросмотр `.rpy`; растровых элементов нет и здесь.
-- `app_icon()` в `icons.py` рисует иконку приложения в шести размерах через `QPainter`.
+- `branchtalk/icons.py` — 32 SVG icons: branch, send, copy, edit, characters, `.rpy` file, trash, palette, character glyphs, warnings and more. Each icon is a set of SVG paths rendered in the required color and size, including High DPI.
+- `branchtalk/widgets.py` — vector avatars (colored circle + glyph), logo, color dots, branch connector and message cards (drawn in `paintEvent`).
+- `branchtalk/chat.py` — feed background with a dot grid and soft color spots, empty-state illustration, empty-branch hint.
+- `branchtalk/dialogs.py` — vector color swatches with a checkmark, glyph buttons, confirmation badges.
+- `branchtalk/rpy_dialog.py` — vector checkbox, import button icon and a dark `.rpy` preview; there are no bitmap elements here either.
+- `app_icon()` in `icons.py` draws the application icon in six sizes via `QPainter`.
 
-Цветные заголовки веток вычисляются функцией `readable_on()`: если исходный цвет ветки недостаточно контрастен на фоне, он смещается к тёмным чернилам (на светлом фоне) или к светлой бумаге (на тёмном), пока контраст не станет читаемым. Поэтому светлый пользовательский цвет не «исчезает» в заголовке.
+Branch heading colors are computed by `readable_on()`: if the branch color has insufficient contrast against the background, it is shifted toward dark ink (on light backgrounds) or light paper (on dark backgrounds) until the contrast is readable. A light custom color therefore never “disappears” in a heading.
 
-## Структура проекта
+## Project Structure
 
-| Путь | Назначение |
+| Path | Purpose |
 |---|---|
-| `main.py`, `run.bat` | Запуск приложения. |
-| `requirements.txt` | Единственная зависимость — `PyQt5>=5.15,<6`. |
-| `branchtalk/app.py` | CLI, выбор папки данных, создание `QApplication`, запуск главного окна. |
-| `branchtalk/storage.py` | Модель `Character`, `Branch`, `Message`, хранилище `Store`, валидация, атомарное сохранение и восстановление. |
-| `branchtalk/theme.py` | Палитра, шрифты, QSS, расчёт контрастных цветов заголовков. |
-| `branchtalk/icons.py` | SVG-иконки и иконка приложения. |
-| `branchtalk/widgets.py` | Векторные примитивы, `ElidedLabel`, `FlowLayout`, карточка сообщения, кнопки веток, выбор персонажа, тост. |
-| `branchtalk/sidebar.py` | Тёмная боковая панель со всеми ветками и шапка текущей ветки. |
-| `branchtalk/chat.py` | Прокручиваемая лента, кнопки-ветки, пустые состояния. |
-| `branchtalk/composer.py` | Панель ввода: автор, текст, отправка, контекст ветки. |
-| `branchtalk/dialogs.py` | Окно персонажей, окно создания/настройки ветки, подтверждения. |
-| `branchtalk/main_window.py` | Главное окно и связывание компонентов. |
-| `branchtalk/rpy_export.py` | Отдельный модуль генерации `.rpy`: `define`, экранирование, метки, `menu`, `jump`, `Продолжить`, синтетические авторы, атомарная запись. Не зависит от Qt. |
-| `branchtalk/rpy_dialog.py` | Окно «Импорт в Ren’Py»: предпросмотр, проверки, флажок `start`, выбор файла и сохранение. |
-| `branchtalk/demo.py` | Демонстрационная история для `--demo`. |
-| `branchtalk/utils.py` | Форматирование дат, склонения, сокращение текста. |
-| `tests/test_storage.py` | 19 тестов модели, сохранения, веток, персонажей, латинских ролей и восстановления файла. |
-| `tests/test_rpy_export.py` | 17 тестов генератора `.rpy`: персонажи, экранирование, `menu`, «Продолжить», вложенность, удалённые авторы, валидация, атомарная запись. |
-| `tests/test_ui.py` | 21 тест интерфейса: отправка, копирование, редактирование, ветки, сайдбар, прокрутка, роли, окно импорта и кнопка в шапке. |
-| `tools/make_screenshots.py` | Пересборка скриншотов для README. |
-| `docs/screenshots/` | Скриншоты, полученные из демонстрационных данных. |
+| `main.py`, `run.bat` | Application entry points. |
+| `requirements.txt` | The only dependency — `PyQt5>=5.15,<6`. |
+| `LICENSE` | MIT license text for the project’s original materials. |
+| `README.md`, `README_RU.md` | English and Russian documentation. |
+| `branchtalk/app.py` | CLI, data-folder selection, `QApplication` creation, main-window startup. |
+| `branchtalk/storage.py` | `Character`, `Branch`, `Message`, the `Store`, validation, atomic saving and recovery. |
+| `branchtalk/theme.py` | Palette, fonts, QSS, contrast calculations for headings and disabled controls. |
+| `branchtalk/icons.py` | SVG icons and the application icon. |
+| `branchtalk/widgets.py` | Vector primitives, `ElidedLabel`, `FlowLayout`, message card, branch buttons, character picker, toast. |
+| `branchtalk/sidebar.py` | Dark sidebar with all branches and the current-branch header. |
+| `branchtalk/chat.py` | Scrollable feed, branch buttons, empty states. |
+| `branchtalk/composer.py` | Input panel: author, text, send button, branch context. |
+| `branchtalk/dialogs.py` | Character window, branch creation/editing dialog, confirmations. |
+| `branchtalk/main_window.py` | Main window and wiring between components. |
+| `branchtalk/rpy_export.py` | Standalone `.rpy` generator: `define`, escaping, labels, `menu`, `jump`, “Continue”, synthetic authors, atomic writing. Has no Qt dependency. |
+| `branchtalk/rpy_dialog.py` | “Import into Ren’Py” window: preview, checks, `start` checkbox, file selection and saving. |
+| `branchtalk/demo.py` | Demo story for `--demo`. |
+| `branchtalk/utils.py` | Date formatting, Russian pluralization, text shortening. |
+| `tests/test_storage.py` | 19 tests for the model, saving, branches, characters, Latin roles and file recovery. |
+| `tests/test_rpy_export.py` | 17 tests for the `.rpy` generator: characters, escaping, `menu`, “Continue”, nesting, deleted authors, validation, atomic writing. |
+| `tests/test_ui.py` | 21 interface tests: sending, copying, editing, branches, sidebar, scrolling, roles, import dialog and the header button. |
+| `tools/make_screenshots.py` | Rebuilds the README screenshots. |
+| `docs/screenshots/` | Screenshots produced from the demo data. |
 
-## Тесты
+## Tests
 
 ```powershell
 python -m unittest discover -s tests -v
 ```
 
-Тесты не требуют pytest. UI-тесты сами включают offscreen-режим Qt, поэтому их можно запускать без видимого окна; на Windows они также подключают системную папку шрифтов. В каждом тесте используется отдельная временная папка внутри `.test-tmp`, которая удаляется после завершения.
+The tests do not require pytest. UI tests enable Qt’s offscreen mode themselves, so they can run without a visible window; on Windows they also point Qt at the system font folder. Each test uses a separate temporary folder inside `.test-tmp` that is removed after completion.
 
-Что проверяется:
+What is covered:
 
-- сохранение и повторная загрузка текста, автора, цвета, значка, времени, ветки и родителя сообщения;
-- невозможность пустых сообщений, пустых имён и дубликатов;
-- три и более веток после одного сообщения, вложенные ветки, переключение видимой цепочки;
-- удаление ветки вместе с поддеревом и защита корневой ветки;
-- обновление снимков автора при редактировании персонажа и сохранение снимков после его удаления;
-- проверка роли как латинского идентификатора: кириллица, пробелы, дефис, цифра в начале, ключевые слова и служебные имена Ren’Py отклоняются; дубликаты ролей без учёта регистра запрещены;
-- восстановление после повреждённого JSON с резервной копией;
-- отправка через кнопку и `Enter`, `Shift+Enter`, выбор автора;
-- копирование в буфер, редактирование, отмена и запрет пустого текста в редакторе;
-- переключение веток кнопками, сворачивание кликом по сообщению, переход по сайдбару, обновление списка после создания ветки;
-- отсутствие пустого «хвоста» прокрутки и пересчёт ширины композера при сужении окна;
-- создание, редактирование и удаление персонажей и веток в их окнах, включая ошибки валидации.
-- генерация `define` из роли, имени и цвета; экранирование кавычек, слэшей, скобок и процентов;
-- три ветки → три пункта `menu` и три `jump`; при развилке в середине ветки появляется «Продолжить» и отдельная метка-хвост; вложенные ветки и пустые ветки;
-- сохранение авторов, удалённых после отправки сообщений, и разведение совпадающих ролей суффиксом;
-- блокировка экспорта при старых кириллических или повторяющихся ролях, кнопка «Исправить персонажей», предпросмотр и флажок `label start`;
-- сохранение `.rpy` из окна импорта и из кнопки в шапке, подстановка расширения и отсутствие временных файлов после записи.
+- saving and reloading message text, author, color, glyph, timestamp, branch and parent;
+- rejecting empty messages, empty names and duplicates;
+- three or more branches after one message, nested branches, switching the visible chain;
+- deleting a branch with its subtree and protecting the root branch;
+- updating author snapshots when a character is edited and preserving snapshots after deletion;
+- validating the role as a Latin identifier: Cyrillic, spaces, hyphens, a leading digit, keywords and Ren’Py reserved names are rejected; case-insensitive role duplicates are forbidden;
+- recovering from corrupted JSON with a backup copy;
+- sending via the button and `Enter`, `Shift+Enter`, choosing the author;
+- copying to the clipboard, editing, cancelling and rejecting empty text in the editor;
+- switching branches with buttons, collapsing by clicking a message, sidebar navigation, updating the list after branch creation;
+- no blank tail below the feed and recalculating composer width when the window narrows;
+- creating, editing and deleting characters and branches in their windows, including validation errors;
+- generating `define` from role, name and color; escaping quotes, slashes, brackets, braces and percent signs;
+- three branches → three `menu` entries and three jumps; a mid-branch fork adds “Continue” and a separate tail label; nested and empty branches;
+- preserving authors deleted after sending messages and disambiguating colliding roles with a suffix;
+- blocking export for legacy Cyrillic or duplicate roles, the “Fix characters” button, preview and the `label start` checkbox;
+- saving `.rpy` from the import window and from the header button, adding the extension and leaving no temporary files.
 
-## Проверено
+### Verified
 
 - Python 3.12.8, PyQt5 5.15.11, Windows;
-- 57 тестов: 19 хранилища, 17 генератора `.rpy`, 21 UI — все проходят;
-- приложение запускается обычным образом (`python main.py`), в демо-режиме и с переопределённой папкой данных.
+- 57 tests: 19 storage, 17 `.rpy` generator, 21 UI — all passing;
+- the app launches normally (`python main.py`), in demo mode and with an overridden data folder;
+- the Ren’Py CLI/SDK is not installed in the test environment, so generated `.rpy` files are covered by text-level tests and checked against the Ren’Py documentation rather than run through `renpy lint`.
 
-## Скриншоты
+## Licenses
 
-Скриншоты в `docs/screenshots/` собраны из демо-истории скриптом:
+### Project License — MIT
+
+All original project materials — source code, documentation, tests, vector graphics and screenshots — are released under the **MIT License**. The full text is in [LICENSE](LICENSE).
+
+`Copyright (c) 2026 «Ветвь» project contributors`
+
+### Third-Party Components
+
+The project uses the components below but does not vendor their source code. They remain under their own licenses:
+
+| Component | How it is used | License |
+|---|---|---|
+| **PyQt5 5.15.x** | GUI toolkit, the only dependency in `requirements.txt` | **GNU GPL v3** or a commercial license from Riverbank Computing |
+| **PyQt5-Qt5 (Qt 5.15)** | Qt libraries shipped in the PyQt5 wheel | **GNU LGPL v3** (Qt is also available under other terms from its rights holder) |
+| **PyQt5-sip** | Python/C++ binding layer installed with PyQt5 | **BSD 2-Clause** |
+| **Python 3** | Runtime | **Python Software Foundation License Version 2** |
+| **System fonts** (Segoe UI, Georgia, Cascadia Mono, Consolas) | Requested by name at runtime; font files are not part of the project | Licenses of the respective operating systems and rights holders |
+
+### What GNU GPL v3 Means for Redistribution
+
+PyQt5 is available under **GNU GPL v3** or a commercial license from Riverbank Computing. If you distribute a build that uses PyQt5 under GPL v3, the **combined work** — the «Ветвь» source, PyQt5 and the Qt libraries — must be distributed in compliance with GNU GPL v3: provide the corresponding source code, license texts and notices, and satisfy the remaining conditions of that license. A commercial PyQt license removes that obligation specifically for PyQt5.
+
+The original source files of «Ветвь» are licensed under MIT, which is compatible with GNU GPL v3. GPL v3 obligations apply to the use of PyQt5 in a distributed build; they do not relicense the original «Ветвь» source under GPL. The PyQt5-Qt5 libraries are distributed under GNU LGPL v3, which also imposes its own distribution requirements (notices, the ability to replace the libraries, and so on).
+
+**Ren’Py is not bundled** with this project and is distributed separately under its own licenses. Generated `.rpy` files contain your story text and standard Ren’Py statements; they do not include Ren’Py engine source code. Stories, images, audio and other materials you add to a Ren’Py project remain under the licenses you choose for them.
+
+> This section is an informational overview, not legal advice. Before distributing a build, review the full license texts and consult a qualified lawyer if necessary.
+
+## Screenshots
+
+The screenshots in `docs/screenshots/` are built from the demo story by:
 
 ```powershell
 python tools/make_screenshots.py
 ```
 
-Он использует временную папку `.screenshots-tmp`, поэтому не затрагивает ваши данные.
-В папке лежат `main.png`, `branch-nested.png`, `rpy-export.png` и `characters.png`.
+The script uses the temporary `.screenshots-tmp` folder and does not touch your data. The folder contains `main.png`, `branch-nested.png`, `rpy-export.png` and `characters.png`.
