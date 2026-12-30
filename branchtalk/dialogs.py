@@ -408,8 +408,8 @@ class CharacterDialog(QDialog):
         self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
         self.setModal(False)
         self.setAttribute(Qt.WA_DeleteOnClose, False)
-        self.resize(940, 680)
-        self.setMinimumSize(840, 660)
+        self.resize(940, 700)
+        self.setMinimumSize(840, 690)
         self._build_ui()
         self._loading = False
 
@@ -441,7 +441,9 @@ class CharacterDialog(QDialog):
         heading.setStyleSheet(f"color: {theme.INK}; background: transparent;")
         layout.addWidget(heading)
         layout.addSpacing(3)
-        subtitle = QLabel("Создавайте голоса вашей истории — у каждого будет имя, роль и цвет.")
+        subtitle = QLabel(
+            "Создавайте голоса вашей истории — у каждого будет имя, роль для Ren’Py и цвет."
+        )
         subtitle.setFont(theme.make_font(12))
         subtitle.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
         subtitle.setWordWrap(True)
@@ -504,7 +506,9 @@ class CharacterDialog(QDialog):
         self.form_title = QLabel("Новый персонаж")
         self.form_title.setObjectName("characterCardTitle")
         self.form_title.setFont(theme.make_font(22, QFont.Bold))
-        self.form_subtitle = QLabel("Имя, роль, цвет и значок сразу появятся в сообщениях.")
+        self.form_subtitle = QLabel(
+            "Имя, роль для Ren’Py, цвет и значок появятся в карточке и сообщениях."
+        )
         self.form_subtitle.setObjectName("characterCardSubtitle")
         self.form_subtitle.setFont(theme.make_font(12))
         self.form_subtitle.setWordWrap(True)
@@ -526,16 +530,25 @@ class CharacterDialog(QDialog):
         layout.addWidget(self.name_input)
         layout.addSpacing(10)
 
-        layout.addWidget(self._field_label("РОЛЬ ИЛИ ПОДПИСЬ"))
+        layout.addWidget(self._field_label("РОЛЬ ИЛИ ПОДПИСЬ · ИМЯ В REN’PY"))
         layout.addSpacing(4)
         self.role_input = QLineEdit()
         self.role_input.setObjectName("dialogInput")
         self.role_input.setMaxLength(48)
-        self.role_input.setPlaceholderText("рассказчица, друг, наблюдатель…")
+        self.role_input.setPlaceholderText("iskra, guide, wind…")
         self.role_input.setMinimumHeight(42)
-        self.role_input.setAccessibleName("Роль или подпись персонажа")
+        self.role_input.setAccessibleName("Роль или подпись — имя define в Ren’Py")
         layout.addWidget(self.role_input)
-        layout.addSpacing(11)
+        layout.addSpacing(3)
+        role_hint = QLabel(
+            "Только латиница, цифры и «_»; начинается с буквы или «_». "
+            "Например: iskra. Имя должно быть уникальным среди всех персонажей."
+        )
+        role_hint.setObjectName("fieldHint")
+        role_hint.setFont(theme.make_font(11))
+        role_hint.setWordWrap(True)
+        layout.addWidget(role_hint)
+        layout.addSpacing(8)
 
         color_header = QHBoxLayout()
         color_header.setContentsMargins(0, 0, 0, 0)
@@ -601,7 +614,7 @@ class CharacterDialog(QDialog):
             tooltip=False,
         )
         self.preview_role = ElidedLabel(
-            "Участник",
+            "Роль для Ren’Py",
             color=theme.MUTED,
             font=theme.make_font(11),
             parent=preview,
@@ -730,7 +743,9 @@ class CharacterDialog(QDialog):
         self.error_label.hide()
         self._clear_status()
         self.form_title.setText("Карточка персонажа")
-        self.form_subtitle.setText("Имя, роль, цвет и значок сразу появятся в сообщениях.")
+        self.form_subtitle.setText(
+            "Имя, роль для Ren’Py, цвет и значок появятся в карточке и сообщениях."
+        )
         self.delete_button.setVisible(True)
         self.save_button.setText("Сохранить изменения")
         self.save_button.setIcon(svg_icon("check", "#FFFDF8", 16))
@@ -758,7 +773,9 @@ class CharacterDialog(QDialog):
         self.error_label.hide()
         self._clear_status()
         self.form_title.setText("Новый персонаж")
-        self.form_subtitle.setText("Имя, роль, цвет и значок сразу появятся в сообщениях.")
+        self.form_subtitle.setText(
+            "Имя, роль для Ren’Py, цвет и значок появятся в карточке и сообщениях."
+        )
         self.delete_button.hide()
         self.save_button.setText("Создать персонажа")
         self.save_button.setIcon(svg_icon("plus", "#FFFDF8", 16))
@@ -804,7 +821,7 @@ class CharacterDialog(QDialog):
 
     def _update_preview(self) -> None:
         name = self.name_input.text().strip() or "Имя персонажа"
-        role = self.role_input.text().strip() or "Участник"
+        role = self.role_input.text().strip() or "Роль для Ren’Py"
         self.preview_name.setText(name)
         self.preview_role.setText(role)
         self.sample_avatar.set_character(self._selected_color, self._selected_glyph)
@@ -914,6 +931,8 @@ class CharacterDialog(QDialog):
             self._clear_status()
             if not name.strip():
                 self.name_input.setFocus(Qt.OtherFocusReason)
+            elif not role.strip():
+                self.role_input.setFocus(Qt.OtherFocusReason)
             return
         except OSError:
             self.error_label.setText(

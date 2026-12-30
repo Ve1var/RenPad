@@ -328,6 +328,7 @@ class SidebarPanel(QFrame):
 class HeaderBar(QWidget):
     editRequested = pyqtSignal(str)
     charactersRequested = pyqtSignal()
+    importRequested = pyqtSignal()
 
     def __init__(self, parent: Optional[QWidget] = None):
         super().__init__(parent)
@@ -415,6 +416,20 @@ class HeaderBar(QWidget):
         self.characters_button.setToolTip("Открыть окно создания и редактирования персонажей")
         self.characters_button.clicked.connect(self.charactersRequested.emit)
         outer.addWidget(self.characters_button, 0, Qt.AlignVCenter)
+
+        self.import_button = QPushButton("Импорт в Ren’Py")
+        self.import_button.setObjectName("importButton")
+        self.import_button.setIcon(svg_icon("file-code", "#FFFDF8", 17))
+        self.import_button.setIconSize(QSize(17, 17))
+        self.import_button.setCursor(Qt.PointingHandCursor)
+        self.import_button.setMinimumHeight(38)
+        self.import_button.setFocusPolicy(Qt.TabFocus)
+        self.import_button.setToolTip(
+            "Сформировать .rpy для Ren’Py: персонажи, текст и рабочие ветки"
+        )
+        self.import_button.setAccessibleName("Импорт истории в Ren’Py")
+        self.import_button.clicked.connect(self.importRequested.emit)
+        outer.addWidget(self.import_button, 0, Qt.AlignVCenter)
 
     def set_branch(self, branch, message_count: int, branch_count: int) -> None:
         self.branch_id = branch.id

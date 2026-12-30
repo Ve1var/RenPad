@@ -27,6 +27,7 @@ from branchtalk.app import create_application  # noqa: E402
 from branchtalk.demo import populate_demo  # noqa: E402
 from branchtalk.dialogs import BranchDialog, CharacterDialog  # noqa: E402
 from branchtalk.main_window import MainWindow  # noqa: E402
+from branchtalk.rpy_dialog import RpyExportDialog  # noqa: E402
 from branchtalk.storage import ROOT_BRANCH_ID, Store  # noqa: E402
 
 
@@ -414,7 +415,7 @@ class MainWindowTests(UITestCase):
         dialog.new_button.click()
         self.wait(30)
         dialog.name_input.setText("Новый голос")
-        dialog.role_input.setText("наблюдатель")
+        dialog.role_input.setText("observer")
         dialog._set_color("#4B5B9A")
         dialog._set_glyph("star")
         dialog.save_button.click()
@@ -430,7 +431,55 @@ class MainWindowTests(UITestCase):
         self.wait(30)
         self.assertFalse(dialog.isVisible())
         self.assertTrue(window.isVisible())
-        self.assertEqual(self.store.get_character(new_character.id).role, "наблюдатель")
+        self.assertEqual(self.store.get_character(new_character.id).role, "observer")
+
+    def test_header_import_button_exports_rpy_and_keeps_dialog_flow(self) -> None:
+        anchor, branches, _messages = self.add_three_branches()
+        window = self.show_window()
+        window.refresh(scroll="bottom")
+        self.wait()
+        target_without_suffix = self.data_dir / "game" / "story"
+        seen: dict = {}
+
+        def drive_dialog() -> None:
+            dialog = QApplication.activeModalWidget()
+            if isinstance(dialog, RpyExportDialog):
+                seen["dialog"] = dialog
+                with patch(
+                    "branchtalk.rpy_dialog.QFileDialog.getSaveFileName",
+                    return_value=(
+                        str(target_without_suffix),
+                        "Сценарий Ren’Py (*.rpy)",
+                    ),
+                ):
+                    dialog.save_button.click()
+                seen["exported_path"] = dialog.exported_path
+                dialog.accept()
+
+        def abort_dialog() -> None:
+            dialog = QApplication.activeModalWidget()
+            if isinstance(dialog, QDialog):
+                dialog.reject()
+
+        QTimer.singleShot(90, drive_dialog)
+        QTimer.singleShot(1800, abort_dialog)
+        QTest.mouseClick(window.header.import_button, Qt.LeftButton)
+        self.wait(100)
+
+        target = target_without_suffix.with_suffix(".rpy")
+        self.assertTrue(target.exists())
+        self.assertIn("dialog", seen)
+        self.assertEqual(seen["exported_path"], str(target))
+        self.assertFalse(seen["dialog"].isVisible())
+        text = target.read_text(encoding="utf-8")
+        self.assertIn('define iskra = Character("Искра", who_color="#CC6447")', text)
+        self.assertIn('define mayak = Character("Маяк", who_color="#3F7C85")', text)
+        self.assertIn("    menu:", text)
+        self.assertIn('        "Тропа к маяку":\n            jump vetv_branch_1', text)
+        self.assertIn('    mayak "Сообщение первой ветки."', text)
+        self.assertIn("label start:\n    jump vetv_root", text)
+        self.assertTrue(window.toast.isVisible())
+        self.assertIn("Ren’Py", window.toast.label.text())
 
     def test_delete_current_branch_with_confirmation_switches_to_parent(self) -> None:
         anchor, (b1, b2, b3), (m1, _m2, _m3) = self.add_three_branches()
@@ -472,7 +521,7 @@ class CharacterDialogTests(UITestCase):
         self.assertEqual(dialog._editing_id, self.alice.id)
         self.assertEqual(set(dialog._rows), {self.alice.id, self.bob.id})
         self.assertEqual(dialog.preview_name.text(), "Искра")
-        self.assertEqual(dialog.preview_role.text(), "автор идей")
+        self.assertEqual(dialog.preview_role.text(), "iskra")
 
         dialog.new_button.click()
         self.wait(30)
@@ -482,12 +531,12 @@ class CharacterDialogTests(UITestCase):
         self.assertEqual(dialog.save_button.text(), "Создать персонажа")
 
         dialog.name_input.setText("Новый Герой")
-        dialog.role_input.setText("проводник")
+        dialog.role_input.setText("guide")
         dialog._set_color("#4B5B9A")
         dialog._set_glyph("star")
         self.wait(20)
         self.assertEqual(dialog.preview_name.text(), "Новый Герой")
-        self.assertEqual(dialog.preview_role.text(), "проводник")
+        self.assertEqual(dialog.preview_role.text(), "guide")
         self.assertTrue(dialog._dirty)
         self.assertIn("несохранённые", dialog.status_label.text())
 
@@ -496,7 +545,7 @@ class CharacterDialogTests(UITestCase):
         dialog.save_button.click()
         self.wait(70)
         created = next(c for c in self.store.characters if c.name == "Новый Герой")
-        self.assertEqual(created.role, "проводник")
+        self.assertEqual(created.role, "guide")
         self.assertEqual(created.color, "#4B5B9A")
         self.assertEqual(created.glyph, "star")
         self.assertFalse(dialog._dirty)
@@ -514,6 +563,7 @@ class CharacterDialogTests(UITestCase):
         dialog.new_button.click()
         self.wait(20)
         dialog.name_input.setText("искра")
+        dialog.role_input.setText("second_role")
         dialog.save_button.click()
         self.wait(40)
         self.assertTrue(dialog.error_label.isVisible())
@@ -521,7 +571,7 @@ class CharacterDialogTests(UITestCase):
         self.assertEqual(len(self.store.characters), 3)
         self.assertIsNone(dialog._editing_id)
         dialog.name_input.setText("Второй Герой")
-        dialog.role_input.setText("наблюдатель")
+        dialog.role_input.setText("observer")
         dialog.save_button.click()
         self.wait(60)
         second = next(c for c in self.store.characters if c.name == "Второй Герой")
@@ -533,7 +583,7 @@ class CharacterDialogTests(UITestCase):
         self.assertEqual(dialog._editing_id, created.id)
         self.assertEqual(dialog.name_input.text(), "Новый Герой")
         dialog.name_input.setText("Обновлённый Герой")
-        dialog.role_input.setText("хранитель")
+        dialog.role_input.setText("keeper")
         dialog._set_color("#B65B3F")
         dialog._set_glyph("leaf")
         dialog.save_button.click()
@@ -587,6 +637,153 @@ class CharacterDialogTests(UITestCase):
         self.assertEqual(dialog.name_input.text(), "")
         self.assertEqual(dialog.form_title.text(), "Новый персонаж")
         self.assertFalse(dialog._dirty)
+
+    def test_role_field_rejects_non_latin_duplicates_and_reserved_names(self) -> None:
+        dialog = self._dialog()
+        dialog.new_button.click()
+        self.wait(30)
+        dialog.name_input.setText("Новый персонаж")
+
+        invalid_cases = [
+            ("гид", "латинские"),
+            ("1guide", "латинские"),
+            ("my-role", "латинские"),
+            ("my role", "латинские"),
+            ("", "Укажите роль"),
+            ("iskra", "уже используется"),
+            ("ISKRA", "уже используется"),
+            ("class", "служебным словом"),
+            ("menu", "служебным словом"),
+        ]
+        for value, expected in invalid_cases:
+            with self.subTest(role=value):
+                dialog.role_input.setText(value)
+                self.wait(10)
+                dialog.save_button.click()
+                self.wait(25)
+                self.assertTrue(dialog.error_label.isVisible())
+                self.assertIn(expected, dialog.error_label.text())
+                self.assertIsNone(dialog._editing_id)
+                self.assertEqual(len(self.store.characters), 2)
+                self.assertEqual(dialog.preview_role.text(), value.strip() or "Роль для Ren’Py")
+
+        dialog.role_input.setText("guide")
+        self.wait(15)
+        dialog.save_button.click()
+        self.wait(70)
+        created = next(c for c in self.store.characters if c.name == "Новый персонаж")
+        self.assertEqual(created.role, "guide")
+        self.assertFalse(dialog.error_label.isVisible())
+        self.assertIn("guide", dialog.preview_role.text())
+
+
+class RpyExportDialogTests(UITestCase):
+    def _dialog(self) -> RpyExportDialog:
+        dialog = RpyExportDialog(self.store)
+        self.widgets.append(dialog)
+        dialog.show()
+        self.wait(90)
+        return dialog
+
+    def test_preview_option_save_and_reset_after_save(self) -> None:
+        self.add_three_branches()
+        dialog = self._dialog()
+        self.assertIsNone(dialog.exported_path)
+        self.assertTrue(dialog.start_checkbox.isChecked())
+        self.assertTrue(dialog.start_checkbox.isEnabled())
+        self.assertEqual(dialog.characters_stat.text(), "2 персонажа")
+        self.assertEqual(dialog.branches_stat.text(), "4 ветки")
+        self.assertEqual(dialog.messages_stat.text(), "6 сообщений")
+        self.assertFalse(dialog.error_panel.isVisible())
+        self.assertTrue(dialog.save_button.isEnabled())
+        preview = dialog.preview.toPlainText()
+        self.assertIn('define iskra = Character("Искра", who_color="#CC6447")', preview)
+        self.assertIn("label start:\n    jump vetv_root", preview)
+        self.assertIn("    menu:", preview)
+        self.assertIn("label vetv_branch_1:", preview)
+        self.assertIn("game/", dialog.hint_label.text())
+
+        signal_paths: list[str] = []
+        dialog.exported.connect(signal_paths.append)
+        dialog.start_checkbox.setChecked(False)
+        self.wait(30)
+        preview_without_start = dialog.preview.toPlainText()
+        self.assertNotIn("label start:", preview_without_start)
+        self.assertIn("call vetv_root", dialog.hint_label.text())
+        self.assertIn("label vetv_root:", preview_without_start)
+
+        target = self.data_dir / "exports" / "my_story"  # без суффикса
+        with patch(
+            "branchtalk.rpy_dialog.QFileDialog.getSaveFileName",
+            return_value=(str(target), "Сценарий Ren’Py (*.rpy)"),
+        ) as save_mock:
+            dialog.save_button.click()
+        self.wait(60)
+        self.assertTrue(save_mock.called)
+        saved_path = target.with_suffix(".rpy")
+        self.assertTrue(saved_path.exists())
+        self.assertEqual(dialog.exported_path, str(saved_path))
+        self.assertEqual(signal_paths, [str(saved_path)])
+        self.assertEqual(saved_path.read_text(encoding="utf-8"), preview_without_start)
+        self.assertEqual(dialog.preview.toPlainText(), preview_without_start)
+        self.assertTrue(dialog.success_panel.isVisible())
+        self.assertIn(str(saved_path), dialog.success_path.text())
+        self.assertIn("define: 2", dialog.success_path.text())
+        self.assertEqual(dialog.cancel_button.text(), "Закрыть")
+        self.assertEqual(dialog.save_button.text(), "Сохранить ещё раз")
+        self.assertEqual(list(saved_path.parent.glob("*.tmp")), [])
+
+        # После сохранения можно изменить настройку и собрать другой вариант.
+        dialog.start_checkbox.setChecked(True)
+        self.wait(30)
+        self.assertIsNone(dialog.exported_path)
+        self.assertFalse(dialog.success_panel.isVisible())
+        self.assertEqual(dialog.cancel_button.text(), "Отмена")
+        self.assertEqual(dialog.save_button.text(), "Сохранить .rpy…")
+        self.assertIn("label start:", dialog.preview.toPlainText())
+
+    def test_invalid_roles_disable_save_and_open_characters(self) -> None:
+        self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Текст от персонажа.")
+        self.store.characters[0].role = "рассказчица"
+        dialog = self._dialog()
+        self.assertTrue(dialog.error_panel.isVisible())
+        self.assertFalse(dialog.save_button.isEnabled())
+        self.assertTrue(dialog.error_label.isVisible())
+        self.assertIn("рассказчица", dialog.error_label.text())
+        self.assertIn("латинские", dialog.error_label.text())
+        self.assertIn("# Экспорт пока невозможен.", dialog.preview.toPlainText())
+        self.assertIn("рассказчица", dialog.preview.toPlainText())
+
+        requested: list[bool] = []
+        dialog.charactersRequested.connect(lambda: requested.append(True))
+        dialog.fix_button.click()
+        self.wait(40)
+        self.assertTrue(dialog.characters_requested)
+        self.assertEqual(requested, [True])
+        self.assertFalse(dialog.isVisible())
+        self.assertEqual(dialog.result(), QDialog.Rejected)
+        with patch(
+            "branchtalk.rpy_dialog.QFileDialog.getSaveFileName",
+            return_value=(str(self.data_dir / "must_not_exist.rpy"), "*.rpy"),
+        ) as save_mock:
+            dialog._choose_and_export()
+        self.assertFalse(save_mock.called)
+        self.assertFalse((self.data_dir / "must_not_exist.rpy").exists())
+
+    def test_write_error_is_shown_without_success_panel(self) -> None:
+        self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Текст.")
+        dialog = self._dialog()
+        with patch(
+            "branchtalk.rpy_dialog.QFileDialog.getSaveFileName",
+            return_value=(str(self.data_dir / "story.rpy"), "*.rpy"),
+        ), patch("branchtalk.rpy_dialog.write_rpy", side_effect=OSError("диск недоступен")):
+            dialog.save_button.click()
+        self.wait(30)
+        self.assertIsNone(dialog.exported_path)
+        self.assertTrue(dialog.io_error_label.isVisible())
+        self.assertIn("диск недоступен", dialog.io_error_label.text())
+        self.assertFalse(dialog.success_panel.isVisible())
+        self.assertEqual(dialog.save_button.text(), "Сохранить .rpy…")
 
 
 class BranchDialogTests(UITestCase):

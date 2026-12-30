@@ -26,6 +26,7 @@ from branchtalk.app import create_application  # noqa: E402
 from branchtalk.demo import populate_demo  # noqa: E402
 from branchtalk.dialogs import CharacterDialog  # noqa: E402
 from branchtalk.main_window import MainWindow  # noqa: E402
+from branchtalk.rpy_dialog import RpyExportDialog  # noqa: E402
 from branchtalk.storage import Store  # noqa: E402
 
 
@@ -56,6 +57,14 @@ def main() -> int:
     window.select_branch(voice.id)
     QTest.qWait(260)
     window.grab().save(str(shots / "branch-nested.png"))
+
+    exporter = RpyExportDialog(store, window)
+    exporter.show()
+    QTest.qWait(180)
+    exporter.grab().save(str(shots / "rpy-export.png"))
+    exporter.reject()
+    exporter.close()
+    QTest.qWait(40)
 
     characters = CharacterDialog(store)
     characters.show()

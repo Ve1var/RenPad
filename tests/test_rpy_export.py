@@ -1,0 +1,312 @@
+from __future__ import annotations
+
+import re
+import shutil
+import sys
+import unittest
+import uuid
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from branchtalk.rpy_export import (  # noqa: E402
+    RpyExportError,
+    build_rpy,
+    escape_renpy_text,
+    export_stats,
+    validate_export,
+    write_rpy,
+)
+from branchtalk.storage import ROOT_BRANCH_ID, Store, ValidationError  # noqa: E402
+
+
+class RpyExportTestCase(unittest.TestCase):
+    def setUp(self) -> None:
+        temp_root = ROOT / ".test-tmp"
+        temp_root.mkdir(exist_ok=True)
+        self.data_dir = temp_root / f"vetv-rpy-{uuid.uuid4().hex[:10]}"
+        self.data_dir.mkdir()
+        self.store = Store(self.data_dir, seed_if_new=True)
+        self.iskra, self.mayak = self.store.characters
+
+    def tearDown(self) -> None:
+        shutil.rmtree(self.data_dir, ignore_errors=True)
+
+    def _labels(self, text: str) -> list[str]:
+        return re.findall(r"^label ([A-Za-z_][A-Za-z0-9_]*):$", text, re.MULTILINE)
+
+    def _jumps(self, text: str) -> list[str]:
+        return re.findall(r"^\s+jump ([A-Za-z_][A-Za-z0-9_]*)$", text, re.MULTILINE)
+
+    def _assert_script_is_consistent(self, text: str) -> None:
+        labels = self._labels(text)
+        self.assertEqual(len(labels), len(set(labels)), "метки не должны повторяться")
+        for target in self._jumps(text):
+            self.assertIn(target, labels, f"jump ведёт на несуществующую метку {target}")
+        self.assertNotRegex(text, r"[\u0400-\u04FF]+\s*=\s*Character")
+
+    # -------------------------------------------------------------- персонажи и текст
+    def test_character_defines_use_role_name_and_color_from_store(self) -> None:
+        self.store.add_message(ROOT_BRANCH_ID, self.iskra.id, "Первый голос.")
+        self.store.add_message(ROOT_BRANCH_ID, self.mayak.id, "Второй голос.")
+        text = build_rpy(self.store)
+        self.assertIn(
+            'define iskra = Character("Искра", who_color="#CC6447")', text
+        )
+        self.assertIn(
+            'define mayak = Character("Маяк", who_color="#3F7C85")', text
+        )
+        self.assertIn('    iskra "Первый голос."', text)
+        self.assertIn('    mayak "Второй голос."', text)
+        self.assertEqual(text.count("Character("), 2)
+        self._assert_script_is_consistent(text)
+
+    def test_linear_story_gets_start_jump_labels_and_return(self) -> None:
+        first = self.store.add_message(ROOT_BRANCH_ID, self.iskra.id, "Раз.")
+        self.store.add_message(ROOT_BRANCH_ID, self.mayak.id, "Два.")
+        text = build_rpy(self.store)
+        self.assertIn("label start:\n    jump vetv_root\n", text)
+        self.assertIn("# Ветка: Основная ветка\nlabel vetv_root:\n", text)
+        self.assertIn('    iskra "Раз."\n', text)
+        body = text.split("label vetv_root:\n", 1)[1]
+        self.assertTrue(body.rstrip().endswith("return"))
+        self.assertNotIn("    menu:", text)
+        self.assertNotIn("Продолжить", text)
+        self.assertLess(text.index(first.text), text.index("return"))
+        self._assert_script_is_consistent(text)
+
+    def test_empty_story_gets_valid_skeleton_without_menu(self) -> None:
+        text = build_rpy(self.store)
+        self.assertIn("# В истории пока нет сообщений.", text)
+        self.assertIn("label vetv_root:\n    pass\n    return", text)
+        self.assertNotIn("    menu:", text)
+        self._assert_script_is_consistent(text)
+
+    def test_without_start_option_root_label_still_exists(self) -> None:
+        self.store.add_message(ROOT_BRANCH_ID, self.iskra.id, "Текст.")
+        text = build_rpy(self.store, include_start=False)
+        self.assertNotIn("label start:", text)
+        self.assertNotIn("jump vetv_root", text)
+        self.assertIn("label vetv_root:", text)
+        self.assertIn('    iskra "Текст."', text)
+        self._assert_script_is_consistent(text)
+
+    def test_text_names_and_captions_are_escaped_for_renpy(self) -> None:
+        self.store.update_character(
+            self.iskra.id, 'Искра "Тест"', "iskra", "#CC6447", "spark"
+        )
+        sample = 'Он сказал: "Привет, [мир] {b} 50%".\nПуть: C:\\tmp'
+        expected = 'Он сказал: \\"Привет, [[мир] {{b} 50%%\\".\\nПуть: C:\\\\tmp'
+        self.assertEqual(escape_renpy_text(sample), expected)
+        self.store.add_message(ROOT_BRANCH_ID, self.iskra.id, sample)
+        anchor = self.store.messages[0]
+        self.store.add_message(ROOT_BRANCH_ID, self.mayak.id, "Хвост основной ветки.")
+        branch = self.store.create_branch(
+            anchor.id, 'Ветка "А" 100% [x]', "#3F7C85"
+        )
+        self.store.add_message(branch.id, self.mayak.id, "Ответ.")
+        text = build_rpy(self.store)
+        self.assertIn(
+            'define iskra = Character("Искра \\"Тест\\"", who_color="#CC6447")', text
+        )
+        self.assertIn(f'    iskra "{expected}"', text)
+        self.assertIn('        "Ветка \\"А\\" 100%% [[x]":', text)
+        self.assertIn('        "Продолжить":', text)
+        self._assert_script_is_consistent(text)
+
+    # -------------------------------------------------------------- ветки
+    def test_three_branches_become_three_menu_choices_with_jumps(self) -> None:
+        anchor = self.store.add_message(ROOT_BRANCH_ID, self.iskra.id, "Развилка.")
+        b1 = self.store.create_branch(anchor.id, "Тропа к маяку", "#3F7C85")
+        b2 = self.store.create_branch(anchor.id, "Лесная тропа", "#5E7D4F")
+        b3 = self.store.create_branch(anchor.id, "Тропа вдоль реки", "#BF5A43")
+        self.store.add_message(b1.id, self.mayak.id, "Текст первой.")
+        self.store.add_message(b2.id, self.iskra.id, "Текст второй.")
+        self.store.add_message(b3.id, self.iskra.id, "Текст третьей.")
+        text = build_rpy(self.store)
+
+        menu_block = text.split("    menu:\n", 1)[1].split("    return", 1)[0]
+        self.assertEqual(menu_block.count('":'), 3)
+        self.assertNotIn("Продолжить", menu_block)
+        self.assertIn('        "Тропа к маяку":\n            jump vetv_branch_1', menu_block)
+        self.assertIn('        "Лесная тропа":\n            jump vetv_branch_2', menu_block)
+        self.assertIn('        "Тропа вдоль реки":\n            jump vetv_branch_3', menu_block)
+        # Содержимое каждой ветки находится только в её метке, а не внутри menu.
+        self.assertNotIn("Текст первой.", text.split("label vetv_branch_1:", 1)[0])
+        self.assertIn("label vetv_branch_1:", text)
+        self.assertIn('    mayak "Текст первой."', text)
+        self.assertIn('    iskra "Текст второй."', text)
+        self.assertIn('    iskra "Текст третьей."', text)
+        self._assert_script_is_consistent(text)
+
+    def test_branch_at_last_message_has_no_continue_choice(self) -> None:
+        self.store.add_message(ROOT_BRANCH_ID, self.iskra.id, "Начало.")
+        anchor = self.store.add_message(ROOT_BRANCH_ID, self.mayak.id, "Конец развилки.")
+        b1 = self.store.create_branch(anchor.id, "Ветка", "#3F7C85")
+        self.store.add_message(b1.id, self.iskra.id, "Продолжение.")
+        text = build_rpy(self.store)
+        menu_block = text.split("    menu:\n", 1)[1].split("    return", 1)[0]
+        self.assertNotIn("Продолжить", menu_block)
+        self.assertEqual(menu_block.count('":'), 1)
+        self._assert_script_is_consistent(text)
+
+    def test_mid_branch_anchor_adds_continue_choice_and_splits_tail(self) -> None:
+        self.store.add_message(ROOT_BRANCH_ID, self.iskra.id, "До развилки.")
+        anchor = self.store.add_message(ROOT_BRANCH_ID, self.mayak.id, "Сама развилка.")
+        self.store.add_message(ROOT_BRANCH_ID, self.iskra.id, "Остаток основной ветки.")
+        branch = self.store.create_branch(anchor.id, "Ответвление", "#7A5EA8")
+        self.store.add_message(branch.id, self.mayak.id, "Текст ответвления.")
+        text = build_rpy(self.store)
+        root_block = text.split("label vetv_root:\n", 1)[1].split("label vetv_root_after_2:", 1)[0]
+        self.assertIn("    menu:\n", root_block)
+        self.assertIn('        "Ответвление":\n            jump vetv_branch_1', root_block)
+        self.assertIn('        "Продолжить":\n            jump vetv_root_after_2', root_block)
+        self.assertNotIn("Остаток основной ветки.", root_block)
+        tail_block = text.split("label vetv_root_after_2:\n", 1)[1].split("# Ветка:", 1)[0]
+        self.assertIn('    iskra "Остаток основной ветки."', tail_block)
+        self.assertTrue(tail_block.rstrip().endswith("return"))
+        self.assertIn('    mayak "Текст ответвления."', text.split("label vetv_branch_1:", 1)[1])
+        self._assert_script_is_consistent(text)
+
+    def test_two_tails_in_one_branch_get_distinct_continue_labels(self) -> None:
+        first = self.store.add_message(ROOT_BRANCH_ID, self.iskra.id, "Первый якорь.")
+        self.store.add_message(ROOT_BRANCH_ID, self.mayak.id, "Между якорями.")
+        second = self.store.add_message(ROOT_BRANCH_ID, self.iskra.id, "Второй якорь.")
+        self.store.add_message(ROOT_BRANCH_ID, self.mayak.id, "Финальный хвост.")
+        b1 = self.store.create_branch(first.id, "Первая", "#3F7C85")
+        b2 = self.store.create_branch(second.id, "Вторая", "#B44F70")
+        self.store.add_message(b1.id, self.iskra.id, "Первая ветка.")
+        self.store.add_message(b2.id, self.mayak.id, "Вторая ветка.")
+        text = build_rpy(self.store)
+        self.assertIn("label vetv_root_after_1:", text)
+        self.assertIn("label vetv_root_after_3:", text)
+        self.assertIn('        "Продолжить":\n            jump vetv_root_after_1', text)
+        self.assertIn('        "Продолжить":\n            jump vetv_root_after_3', text)
+        self._assert_script_is_consistent(text)
+
+    def test_nested_branches_become_nested_labels_and_jumps(self) -> None:
+        root_msg = self.store.add_message(ROOT_BRANCH_ID, self.iskra.id, "Корень.")
+        first = self.store.create_branch(root_msg.id, "Первая", "#3F7C85")
+        first_msg = self.store.add_message(first.id, self.mayak.id, "Первая реплика.")
+        second = self.store.create_branch(first_msg.id, "Вложенная", "#B44F70")
+        self.store.add_message(second.id, self.iskra.id, "Вложенная реплика.")
+        text = build_rpy(self.store)
+        first_block = text.split("label vetv_branch_1:", 1)[1].split("label vetv_branch_2:", 1)[0]
+        self.assertIn('        "Вложенная":\n            jump vetv_branch_2', first_block)
+        nested_block = text.split("label vetv_branch_2:", 1)[1]
+        self.assertIn('    iskra "Вложенная реплика."', nested_block)
+        self.assertNotIn("Вложенная реплика.", first_block)
+        self._assert_script_is_consistent(text)
+
+    def test_empty_branch_gets_pass_and_return(self) -> None:
+        anchor = self.store.add_message(ROOT_BRANCH_ID, self.iskra.id, "Развилка.")
+        self.store.create_branch(anchor.id, "Пока пустая", "#7A5EA8")
+        text = build_rpy(self.store)
+        self.assertIn("label vetv_branch_1:\n    pass\n    return", text)
+        self.assertIn('        "Пока пустая":\n            jump vetv_branch_1', text)
+        self._assert_script_is_consistent(text)
+
+    def test_branch_label_order_does_not_depend_on_cyrillic_names(self) -> None:
+        anchor = self.store.add_message(ROOT_BRANCH_ID, self.iskra.id, "Развилка.")
+        self.store.create_branch(anchor.id, "Лес", "#3F7C85")
+        self.store.create_branch(anchor.id, "Море", "#5E7D4F")
+        text = build_rpy(self.store)
+        labels = self._labels(text)
+        self.assertEqual(labels, ["start", "vetv_root", "vetv_branch_1", "vetv_branch_2"])
+        self.assertIsNone(re.search(r"^label [^A-Za-z_]", text, re.MULTILINE))
+        self._assert_script_is_consistent(text)
+
+    # -------------------------------------------------------------- авторы и валидация
+    def test_deleted_author_gets_snapshot_define_and_unique_name_on_collision(self) -> None:
+        old_message = self.store.add_message(ROOT_BRANCH_ID, self.iskra.id, "Старое сообщение.")
+        self.store.delete_character(self.iskra.id)
+        replacement = self.store.create_character("Новая Искра", "iskra", "#7A5EA8", "star")
+        self.store.add_message(ROOT_BRANCH_ID, replacement.id, "Новое сообщение.")
+        text = build_rpy(self.store)
+        self.assertIn('define iskra = Character("Новая Искра", who_color="#7A5EA8")', text)
+        self.assertIn('define iskra_2 = Character("Искра", who_color="#CC6447")', text)
+        self.assertIn('    iskra_2 "Старое сообщение."', text)
+        self.assertIn('    iskra "Новое сообщение."', text)
+        self.assertLess(text.index("Старое сообщение."), text.index("Новое сообщение."))
+        self._assert_script_is_consistent(text)
+        result = write_rpy(self.store, self.data_dir / "story.rpy")
+        self.assertEqual(result.synthetic_authors, 1)
+        self.assertEqual(result.defines, 3)
+
+    def test_deleted_author_keeps_role_when_it_is_free(self) -> None:
+        self.store.add_message(ROOT_BRANCH_ID, self.iskra.id, "Осталось после удаления.")
+        self.store.delete_character(self.iskra.id)
+        text = build_rpy(self.store)
+        self.assertIn('define iskra = Character("Искра", who_color="#CC6447")', text)
+        self.assertEqual(text.count("define iskra "), 1)
+        self.assertIn('    iskra "Осталось после удаления."', text)
+        self._assert_script_is_consistent(text)
+
+    def test_legacy_cyrillic_role_loads_but_blocks_export(self) -> None:
+        self.iskra.role = "рассказчица"
+        self.store.save()
+        reloaded = Store(self.data_dir, seed_if_new=False)
+        self.assertEqual(reloaded.characters[0].role, "рассказчица")
+        issues = validate_export(reloaded)
+        self.assertTrue(issues)
+        self.assertIn("Искра", issues[0])
+        self.assertIn("латинские", issues[0])
+        with self.assertRaises(RpyExportError) as context:
+            build_rpy(reloaded)
+        self.assertIn("рассказчица", str(context.exception))
+        with self.assertRaises(RpyExportError):
+            write_rpy(reloaded, self.data_dir / "blocked.rpy")
+        self.assertFalse((self.data_dir / "blocked.rpy").exists())
+
+    def test_duplicate_or_reserved_roles_are_reported_and_store_rejects_new_ones(self) -> None:
+        self.mayak.role = "ISKRA"
+        issues = validate_export(self.store)
+        self.assertTrue(any("уже занято" in issue for issue in issues))
+        with self.assertRaises(RpyExportError):
+            build_rpy(self.store)
+        self.mayak.role = "mayak"
+
+        for invalid in ("гид", "1guide", "my-role", "my role", "", "class", "menu", "renpy"):
+            with self.subTest(role=invalid), self.assertRaises(ValidationError):
+                self.store.create_character(f"Новый {invalid}", invalid, "#7A5EA8")
+            with self.subTest(update_role=invalid), self.assertRaises(ValidationError):
+                self.store.update_character(
+                    self.mayak.id, "Маяк", invalid, "#3F7C85", "moon"
+                )
+        with self.assertRaises(ValidationError):
+            self.store.create_character("Дубль", "MAYAK", "#7A5EA8")
+        with self.assertRaises(ValidationError):
+            self.store.update_character(self.mayak.id, "Маяк", "ISKRA", "#3F7C85", "moon")
+        self.assertEqual(self.store.get_character(self.mayak.id).role, "mayak")
+
+    # -------------------------------------------------------------- файл
+    def test_write_rpy_is_utf8_atomic_and_returns_statistics(self) -> None:
+        anchor = self.store.add_message(ROOT_BRANCH_ID, self.iskra.id, "Привет, мир!")
+        branch = self.store.create_branch(anchor.id, "Ветка", "#3F7C85")
+        self.store.add_message(branch.id, self.mayak.id, "— Привет!")
+        target = self.data_dir / "nested" / "game" / "story.rpy"
+        result = write_rpy(self.store, target)
+        self.assertTrue(target.exists())
+        self.assertEqual(target.read_text(encoding="utf-8"), result.text)
+        self.assertEqual(result.text, build_rpy(self.store))
+        self.assertIn("Привет, мир!", target.read_text(encoding="utf-8"))
+        self.assertEqual(result.defines, 2)
+        self.assertEqual(result.branches, 2)
+        self.assertEqual(result.messages, 2)
+        self.assertEqual(result.synthetic_authors, 0)
+        self.assertEqual(list(target.parent.glob("*.tmp")), [])
+        self.assertEqual(export_stats(self.store).messages, 2)
+        self._assert_script_is_consistent(result.text)
+
+        # Повторная запись заменяет файл целиком и не оставляет временных файлов.
+        self.store.add_message(ROOT_BRANCH_ID, self.iskra.id, "Второй заход.")
+        result_two = write_rpy(self.store, target, include_start=False)
+        self.assertNotIn("label start:", result_two.text)
+        self.assertEqual(target.read_text(encoding="utf-8"), result_two.text)
+        self.assertEqual(list(target.parent.glob("*.tmp")), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

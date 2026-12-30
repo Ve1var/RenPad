@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import json
+import keyword
 import os
 import re
 import uuid
@@ -33,6 +34,59 @@ GLYPH_LABELS = {
 }
 
 _HEX_COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
+DEFINE_NAME_PATTERN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+# Имена, которые нельзя занимать под define: ключевые слова Python и важные
+# имена пространства имён Ren'Py. Иначе сгенерированный .rpy либо не
+# разберётся движком, либо сломает его штатные механизмы.
+RENPY_RESERVED_NAMES = frozenset(
+    {
+        "Character",
+        "DynamicCharacter",
+        "ADVCharacter",
+        "NVLCharacter",
+        "narrator",
+        "renpy",
+        "store",
+        "config",
+        "gui",
+        "persistent",
+        "preferences",
+        "build",
+        "style",
+        "theme",
+        "ui",
+        "screen",
+        "label",
+        "menu",
+        "jump",
+        "call",
+        "say",
+        "scene",
+        "show",
+        "hide",
+        "play",
+        "stop",
+        "queue",
+        "voice",
+        "pause",
+        "python",
+        "init",
+        "define",
+        "default",
+        "image",
+        "transform",
+        "translate",
+        "window",
+        "nvl",
+        "camera",
+        "layeredimage",
+        "testcase",
+        "main_menu",
+        "quick_menu",
+        "save_name",
+    }
+)
 
 
 class StoreError(Exception):
@@ -69,6 +123,39 @@ def _clean_single_line(value: str, field_name: str, max_length: int) -> str:
     if len(cleaned) > max_length:
         raise ValidationError(
             f"Поле «{field_name}» не должно быть длиннее {max_length} символов."
+        )
+    return cleaned
+
+
+def validate_define_name(value: str) -> str:
+    """Проверить роль как имя переменной для ``define`` в Ren'Py.
+
+    Допустимы только латинские буквы, цифры и подчёркивание; имя начинается
+    с буквы или подчёркивания, не является ключевым словом Python и не
+    занимает служебное имя Ren'Py.
+    """
+    if not isinstance(value, str):
+        raise ValidationError("Поле «Роль или подпись» должно быть текстом.")
+    cleaned = value.strip()
+    if not cleaned:
+        raise ValidationError(
+            "Укажите роль или подпись — она станет именем define в Ren’Py. "
+            "Например: iskra, guide_2."
+        )
+    if len(cleaned) > MAX_ROLE_LENGTH:
+        raise ValidationError(
+            f"Роль или подпись не должна быть длиннее {MAX_ROLE_LENGTH} символов."
+        )
+    if not cleaned.isascii() or not DEFINE_NAME_PATTERN.fullmatch(cleaned):
+        raise ValidationError(
+            "Роль или подпись — это имя define в Ren’Py: только латинские буквы, "
+            "цифры и «_», начиная с буквы или «_». Кириллица и пробелы не подходят. "
+            "Например: iskra, guide_2."
+        )
+    if keyword.iskeyword(cleaned) or cleaned in RENPY_RESERVED_NAMES:
+        raise ValidationError(
+            f"Имя «{cleaned}» занято служебным словом Python или Ren’Py. "
+            "Выберите другое имя для роли."
         )
     return cleaned
 
@@ -307,8 +394,8 @@ class Store:
         self.updated_at = now
         if seed:
             defaults = [
-                ("Искра", "автор идей", "#CC6447", "spark"),
-                ("Маяк", "собеседник", "#3F7C85", "moon"),
+                ("Искра", "iskra", "#CC6447", "spark"),
+                ("Маяк", "mayak", "#3F7C85", "moon"),
             ]
             for name, role, color, glyph in defaults:
                 self.characters.append(
@@ -555,16 +642,18 @@ class Store:
         self, name: str, role: str, color: str, glyph: str = "spark"
     ) -> Character:
         name = _clean_single_line(name, "Имя", MAX_NAME_LENGTH)
-        role_clean = " ".join((role or "").split()) or "Участник"
-        if len(role_clean) > MAX_ROLE_LENGTH:
-            raise ValidationError(
-                f"Поле «Роль» не должно быть длиннее {MAX_ROLE_LENGTH} символов."
-            )
+        role_clean = validate_define_name(role)
         color = normalize_color(color)
         if glyph not in GLYPHS:
             raise ValidationError("Выберите один из предложенных значков.")
         if any(c.name.casefold() == name.casefold() for c in self.characters):
             raise ValidationError(f"Персонаж с именем «{name}» уже существует.")
+        for existing in self.characters:
+            if existing.role.casefold() == role_clean.casefold():
+                raise ValidationError(
+                    f"Имя define «{role_clean}» уже используется персонажем "
+                    f"«{existing.name}». Роли всех персонажей должны быть уникальными."
+                )
         now = utc_now()
         character = Character(
             id=_new_id("ch"),
@@ -584,11 +673,7 @@ class Store:
     ) -> Character:
         character = self.get_character(character_id)
         name = _clean_single_line(name, "Имя", MAX_NAME_LENGTH)
-        role_clean = " ".join((role or "").split()) or "Участник"
-        if len(role_clean) > MAX_ROLE_LENGTH:
-            raise ValidationError(
-                f"Поле «Роль» не должно быть длиннее {MAX_ROLE_LENGTH} символов."
-            )
+        role_clean = validate_define_name(role)
         color = normalize_color(color)
         if glyph not in GLYPHS:
             raise ValidationError("Выберите один из предложенных значков.")
@@ -597,6 +682,15 @@ class Store:
             for c in self.characters
         ):
             raise ValidationError(f"Персонаж с именем «{name}» уже существует.")
+        for existing in self.characters:
+            if (
+                existing.id != character.id
+                and existing.role.casefold() == role_clean.casefold()
+            ):
+                raise ValidationError(
+                    f"Имя define «{role_clean}» уже используется персонажем "
+                    f"«{existing.name}». Роли всех персонажей должны быть уникальными."
+                )
         character.name = name
         character.role = role_clean
         character.color = color

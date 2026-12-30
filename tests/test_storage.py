@@ -191,9 +191,9 @@ class StorageTestCase(unittest.TestCase):
         with self.assertRaises(ValidationError):
             self.store.update_branch(ROOT_BRANCH_ID, name="Тропа")
         with self.assertRaises(ValidationError):
-            self.store.create_character("искра", "дубль", "#CC6447")
+            self.store.create_character("искра", "dup_role", "#CC6447")
         with self.assertRaises(ValidationError):
-            self.store.update_character(self.bob.id, "ИСКРА", "дубль", "#3F7C85", "moon")
+            self.store.update_character(self.bob.id, "ИСКРА", "other_role", "#3F7C85", "moon")
 
     def test_root_branch_can_be_renamed_and_recolored_but_not_deleted(self) -> None:
         self.store.update_branch(ROOT_BRANCH_ID, name="У костра", color="#ABC123")
@@ -228,23 +228,23 @@ class StorageTestCase(unittest.TestCase):
 
     # -------------------------------------------------------------- персонажи
     def test_create_and_update_character_and_sync_message_snapshots(self) -> None:
-        created = self.store.create_character("Тихий Ветер", "странник", "#7a5ea8", "feather")
+        created = self.store.create_character("Тихий Ветер", "wanderer", "#7a5ea8", "feather")
         self.assertEqual(created.color, "#7A5EA8")
         message = self.store.add_message(ROOT_BRANCH_ID, created.id, "Я слышу море.")
         updated = self.store.update_character(
-            created.id, "Ветер", "проводник", "#b44f70", "leaf"
+            created.id, "Ветер", "guide", "#b44f70", "leaf"
         )
         self.assertEqual(updated.name, "Ветер")
         self.assertEqual(message.author["name"], "Ветер")
         self.assertEqual(message.author["color"], "#B44F70")
         self.assertEqual(message.author["glyph"], "leaf")
-        self.assertEqual(self.store.get_message(message.id).author["role"], "проводник")
+        self.assertEqual(self.store.get_message(message.id).author["role"], "guide")
         raw = self._raw()
         saved_message = raw["messages"][0]
         self.assertEqual(saved_message["author"]["name"], "Ветер")
         self.assertEqual(saved_message["author"]["color"], "#B44F70")
         raw_character = next(c for c in raw["characters"] if c["id"] == created.id)
-        self.assertEqual(raw_character["role"], "проводник")
+        self.assertEqual(raw_character["role"], "guide")
         self.assertEqual(raw_character["glyph"], "leaf")
 
     def test_deleting_character_keeps_author_snapshot_in_messages(self) -> None:
@@ -258,19 +258,48 @@ class StorageTestCase(unittest.TestCase):
         self.assertEqual(restored.author["color"], self.alice.color)
         self.assertEqual(restored.author["glyph"], self.alice.glyph)
 
-    def test_character_validation_and_defaults(self) -> None:
+    def test_character_validation_and_latin_define_roles(self) -> None:
         with self.assertRaises(ValidationError):
-            self.store.create_character("   ", "роль", "#CC6447")
+            self.store.create_character("   ", "temp_role", "#CC6447")
         with self.assertRaises(ValidationError):
-            self.store.create_character("Имя", "роль", "not-a-color")
+            self.store.create_character("Имя", "temp_role", "not-a-color")
         with self.assertRaises(ValidationError):
-            self.store.create_character("Имя", "роль", "#CC6447", "rocket")
+            self.store.create_character("Имя", "temp_role", "#CC6447", "rocket")
         with self.assertRaises(ValidationError):
-            self.store.create_character("Длинное имя" * 5, "роль", "#CC6447")
-        character = self.store.create_character("Без роли", "   ", "#4b5b9a")
-        self.assertEqual(character.role, "Участник")
+            self.store.create_character("Длинное имя" * 5, "temp_role", "#CC6447")
+
+        # Роль — это имя define в Ren'Py: только латиница, цифры и подчёркивание.
+        for index, invalid_role in enumerate(
+            ("", "   ", "рассказчик", "1guide", "my-role", "my role", "гид_2")
+        ):
+            with self.subTest(role=invalid_role), self.assertRaises(ValidationError):
+                self.store.create_character(f"Персонаж {index}", invalid_role, "#CC6447")
+        for reserved in ("class", "for", "menu", "label", "renpy", "Character", "narrator"):
+            with self.subTest(reserved=reserved), self.assertRaises(ValidationError):
+                self.store.create_character(f"Служебный {reserved}", reserved, "#CC6447")
+
+        character = self.store.create_character("Гид", "_guide_2", "#4b5b9a")
+        self.assertEqual(character.role, "_guide_2")
         self.assertEqual(character.color, "#4B5B9A")
         self.assertEqual(character.glyph, "spark")
+
+        # Совпадение ролей без учёта регистра запрещено.
+        with self.assertRaises(ValidationError):
+            self.store.create_character("Второй Гид", "_GUIDE_2", "#3F7C85")
+        with self.assertRaises(ValidationError):
+            self.store.update_character(self.bob.id, "Маяк", "ISKRA", "#3F7C85", "moon")
+        self.assertEqual(self.store.get_character(self.bob.id).role, "mayak")
+        # Собственное имя роли при редактировании не считается дубликатом.
+        updated = self.store.update_character(
+            character.id, "Гид", "_guide_2", "#B65B3F", "leaf"
+        )
+        self.assertEqual(updated.role, "_guide_2")
+        self.assertEqual(updated.color, "#B65B3F")
+
+    def test_default_roles_are_ready_for_renpy_defines(self) -> None:
+        self.assertEqual([c.role for c in self.store.characters], ["iskra", "mayak"])
+        with self.assertRaises(ValidationError):
+            self.store.create_character("Дубль", "ISKRA", "#7A5EA8")
 
     # -------------------------------------------------------------- валидация и восстановление
     def test_message_and_branch_validation(self) -> None:

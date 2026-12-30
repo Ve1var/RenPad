@@ -9,9 +9,9 @@ def populate_demo(store) -> None:
     """Наполнить пустое (или только что созданное) хранилище примером истории."""
     for character in list(store.characters):
         store.delete_character(character.id)
-    iskra = store.create_character("Искра", "рассказчица", "#CC6447", "spark")
-    mayak = store.create_character("Маяк", "хранитель историй", "#3F7C85", "moon")
-    wind = store.create_character("Тихий Ветер", "странник", "#7A5EA8", "feather")
+    iskra = store.create_character("Искра", "iskra", "#CC6447", "spark")
+    mayak = store.create_character("Маяк", "mayak", "#3F7C85", "moon")
+    wind = store.create_character("Тихий Ветер", "wind", "#7A5EA8", "feather")
 
     store.update_branch(ROOT_BRANCH_ID, name="У костра", color="#2F5D50")
     store.add_message(

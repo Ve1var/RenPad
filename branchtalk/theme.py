@@ -337,6 +337,23 @@ QPushButton#charactersButton:hover {{
 QPushButton#charactersButton:pressed {{
     background-color: #E9E2D6;
 }}
+QPushButton#importButton {{
+    background-color: {PINE};
+    color: #FFFDF8;
+    border: 1px solid {PINE};
+    border-radius: 19px;
+    padding: 9px 16px;
+    font-size: 13px;
+    font-weight: 600;
+}}
+QPushButton#importButton:hover {{
+    background-color: {PINE_HOVER};
+    border-color: {PINE_HOVER};
+}}
+QPushButton#importButton:pressed {{
+    background-color: {PINE_DARK};
+    border-color: {PINE_DARK};
+}}
 
 /* Лента */
 QScrollArea#chatScroll {{
@@ -673,6 +690,11 @@ QPushButton#primaryButton:hover {{
 QPushButton#primaryButton:pressed {{
     background-color: {PINE_DARK};
 }}
+QPushButton#primaryButton:disabled {{
+    background-color: #C5D1CA;
+    border-color: #C5D1CA;
+    color: #F8FAF8;
+}}
 QPushButton#dangerPrimaryButton {{
     background-color: {DANGER};
     color: #FFFDF8;
@@ -750,6 +772,48 @@ QLabel#sectionCaption {{
     color: #78867E;
     font-size: 10px;
     font-weight: 700;
+}}
+QFrame#rpyStatsPanel {{
+    background-color: #F3EEE4;
+    border: 1px solid #E4DBCE;
+    border-radius: 12px;
+}}
+QLabel#rpyStat {{
+    color: #34443C;
+    font-size: 12px;
+    font-weight: 600;
+}}
+QLabel#rpyHint {{
+    color: #748179;
+    font-size: 12px;
+}}
+QPlainTextEdit#rpyPreview {{
+    background-color: #1D2C25;
+    color: #E7EFE9;
+    border: 1px solid #33473D;
+    border-radius: 12px;
+    padding: 10px 12px;
+    selection-background-color: #3F6B58;
+    selection-color: #FFFFFF;
+}}
+QFrame#rpyErrorPanel {{
+    background-color: #FBEDE9;
+    border: 1px solid #EBC9C0;
+    border-radius: 11px;
+}}
+QFrame#rpySuccessPanel {{
+    background-color: #EAF3ED;
+    border: 1px solid #C8DDD0;
+    border-radius: 11px;
+}}
+QLabel#rpySuccessText {{
+    color: #245C4A;
+    font-size: 12px;
+    font-weight: 600;
+}}
+QLabel#rpySavedPath {{
+    color: #4F665B;
+    font-size: 11px;
 }}
 
 /* Окно персонажей */

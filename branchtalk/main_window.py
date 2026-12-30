@@ -19,6 +19,7 @@ from .chat import ChatView
 from .composer import ComposerPanel
 from .dialogs import BranchDialog, CharacterDialog, ChoiceDialog
 from .icons import app_icon, svg_icon
+from .rpy_dialog import RpyExportDialog
 from .sidebar import HeaderBar, SidebarPanel
 from .storage import ROOT_BRANCH_ID, StoreError
 from .utils import plural_text
@@ -79,6 +80,7 @@ class MainWindow(QMainWindow):
         self.sidebar.charactersRequested.connect(self.open_characters)
         self.header.editRequested.connect(self.edit_branch)
         self.header.charactersRequested.connect(self.open_characters)
+        self.header.importRequested.connect(self.open_rpy_export)
 
         self.chat.branchChipRequested.connect(self.select_branch)
         self.chat.collapseRequested.connect(self.collapse_at_message)
@@ -323,6 +325,14 @@ class MainWindow(QMainWindow):
         self._characters_dialog.show()
         self._characters_dialog.raise_()
         self._characters_dialog.activateWindow()
+
+    def open_rpy_export(self) -> None:
+        dialog = RpyExportDialog(self.store, self)
+        dialog.exec_()
+        if dialog.exported_path:
+            self.show_toast("Сценарий Ren’Py сохранён")
+        if dialog.characters_requested:
+            QTimer.singleShot(0, self.open_characters)
 
     def _on_characters_changed(self) -> None:
         if self.store.find_character(self.current_author_id) is None:
