@@ -37,6 +37,7 @@ from PyQt5.QtWidgets import (
 
 from . import theme
 from .icons import draw_icon, svg_icon
+from .i18n import tr
 from .storage import ROOT_BRANCH_ID
 from .widgets import BranchBar, ElidedLabel, MessageCard, VectorIcon
 
@@ -160,15 +161,17 @@ class EmptyState(QWidget):
         layout.setSpacing(9)
         layout.addWidget(EmptyIllustration(), 0, Qt.AlignHCenter)
         layout.addSpacing(2)
-        title = QLabel("Здесь начинается ваша история")
+        title = QLabel(tr("Your story starts here"))
         title.setObjectName("emptyStateTitle")
         title.setFont(theme.make_font(29, QFont.Bold, serif=True))
         title.setAlignment(Qt.AlignCenter)
         title.setWordWrap(True)
         layout.addWidget(title)
         subtitle = QLabel(
-            "Напишите первое сообщение, создайте персонажей и продолжайте разговор "
-            "в новых ветках — у каждой будет своё название и цвет."
+            tr(
+                "Write the first message, create characters, and keep the conversation "
+                "going in new branches — each with its own name and color."
+            )
         )
         subtitle.setObjectName("emptyStateText")
         subtitle.setFont(theme.make_font(14))
@@ -182,8 +185,8 @@ class EmptyState(QWidget):
         steps.addWidget(
             StepBlock(
                 1,
-                "Выберите голос",
-                "Создайте персонажа или возьмите готового.",
+                tr("Choose a voice"),
+                tr("Create a character or pick a ready one."),
                 theme.PINE,
             ),
             1,
@@ -191,8 +194,8 @@ class EmptyState(QWidget):
         steps.addWidget(
             StepBlock(
                 2,
-                "Напишите сообщение",
-                "Оно сохранится сразу после отправки.",
+                tr("Write a message"),
+                tr("It is saved as soon as you send it."),
                 "#A87427",
             ),
             1,
@@ -200,8 +203,8 @@ class EmptyState(QWidget):
         steps.addWidget(
             StepBlock(
                 3,
-                "Разветвите историю",
-                "Нажмите «Ветка» под любым сообщением.",
+                tr("Branch the story"),
+                tr("Click “Branch” under any message."),
                 "#A95A4B",
             ),
             1,
@@ -212,14 +215,14 @@ class EmptyState(QWidget):
         actions = QHBoxLayout()
         actions.setSpacing(10)
         actions.addStretch(1)
-        self.characters_button = QPushButton("Создать персонажа")
+        self.characters_button = QPushButton(tr("Create character"))
         self.characters_button.setObjectName("primaryButton")
         self.characters_button.setIcon(svg_icon("users", "#FFFDF8", 17))
         self.characters_button.setIconSize(QSize(17, 17))
         self.characters_button.setCursor(Qt.PointingHandCursor)
         self.characters_button.setMinimumHeight(42)
         self.characters_button.clicked.connect(self.charactersRequested.emit)
-        self.compose_button = QPushButton("Написать сообщение")
+        self.compose_button = QPushButton(tr("Write a message"))
         self.compose_button.setObjectName("secondaryButton")
         self.compose_button.setIcon(svg_icon("message", theme.INK_SOFT, 17))
         self.compose_button.setIconSize(QSize(17, 17))
@@ -290,7 +293,7 @@ class EmptyBranchHint(QWidget):
         text_column = QVBoxLayout()
         text_column.setSpacing(2)
         title = ElidedLabel(
-            f"Ветка «{branch.name}» пока пуста",
+            tr("The “{name}” branch is empty for now", name=branch.name),
             color=theme.INK,
             font=theme.make_font(15, QFont.DemiBold),
             parent=self,
@@ -298,7 +301,7 @@ class EmptyBranchHint(QWidget):
         title.setObjectName("emptyBranchTitleWidget")
         title.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.title_label = title
-        body = QLabel("Напишите первое сообщение в поле ниже — оно начнёт эту ветку.")
+        body = QLabel(tr("Write the first message in the field below — it will start this branch."))
         body.setObjectName("emptyBranchText")
         body.setFont(theme.make_font(12))
         body.setWordWrap(True)

@@ -6,17 +6,18 @@
 
 RenPad is a local desktop application for conversations that can grow in several directions. Any message can start a new branch with its own name and color. Characters, messages, branches and colors live together in a single `data.json` file and are saved automatically after every action.
 
-The story can also be imported into **Ren’Py**: the **“Импорт в Ren’Py”** button generates a `.rpy` script with characters, dialogue lines, `menu` blocks, labels and jumps. Only text and working branches are exported — no backgrounds, images or sound.
+The story can also be imported into **Ren’Py**: the **“Import into Ren’Py”** button generates a `.rpy` script with characters, dialogue lines, `menu` blocks, labels and jumps. Only text and working branches are exported — no backgrounds, images or sound.
 
-The app is written in Python with a PyQt5 interface. The user interface is currently in Russian. Every interface element is vector-based: icons are built from SVG paths, while avatars, the logo, branch connectors, the background and empty states are drawn with `QPainter`. No raster assets are used in the interface.
+The app is written in Python with a PyQt5 interface. The interface is fully bilingual — English and Russian — and the language can be switched at any time with the **EN / RU** button in the header. Every interface element is vector-based: icons are built from SVG paths, while avatars, the logo, branch connectors, the background and empty states are drawn with `QPainter`. No raster assets are used in the interface.
 
-![The main RenPad window: three branches after a message and the branch tree on the left](docs/screenshots/main.png)
+![The main RenPad window: three branches after a message and the branch tree on the left](docs/screenshots/en/main.png)
 
 ## Table of Contents
 
 - [Features](#features)
 - [Quick Start](#quick-start)
 - [Usage](#usage)
+  - [Language](#language)
   - [Characters](#characters)
   - [Messages](#messages)
   - [Branches](#branches)
@@ -31,13 +32,14 @@ The app is written in Python with a PyQt5 interface. The user interface is curre
 ## Features
 
 1. **Message input and author selection.** At the bottom of the window there is a message field, a “Send” button and an “On behalf of” drop-down with character avatars. `Enter` sends the message; `Shift+Enter` inserts a new line.
-2. **Separate character window.** The “Персонажи” button in the header or on the sidebar opens a separate window. Each character has a name, a role/caption, a color (12 presets or any custom color from the system color picker) and one of five vector glyphs. A live preview shows how the character will look in the conversation. **The role/caption is the Ren’Py `define` name:** Latin letters, digits and `_` only, starting with a letter or `_`; it is required and unique among all characters, case-insensitively.
+2. **Separate character window.** The “Characters” button in the header or on the sidebar opens a separate window. Each character has a name, a role/caption, a color (12 presets or any custom color from the system color picker) and one of five vector glyphs. A live preview shows how the character will look in the conversation. **The role/caption is the Ren’Py `define` name:** Latin letters, digits and `_` only, starting with a letter or `_`; it is required and unique among all characters, case-insensitively.
 3. **Message feed.** A vertical scrollable feed of cards: a colored avatar, name, role, time and a colored accent bar. Branch headings in the top bar and the left list are tinted from the branch color while preserving contrast. Message text can be selected and copied with the mouse, and the “Copy” button copies the whole message. The “Edit” button opens an inline editor.
 4. **Autosave.** Every sent message is immediately written to `data.json` together with its text, author, author name, role (the `define` name), color, glyph, timestamp, branch and parent message. Edits, branch renames and character changes are saved immediately as well.
 5. **Branches after any chosen message.** Every message has a “Branch” button that opens a dialog for the branch name and color. Branches can be nested: a new branch can start from a message inside an existing branch. Names and colors can be changed later with the pencil in the header or the “…” menu in the left list.
 6. **Branch buttons under the message.** A branching message shows exactly as many buttons as there are branches created from it. The active branch is filled with its own color; the others use a light tint. Clicking a button opens that branch; clicking another button closes the previous branch and opens the new one. Clicking the branching message itself hides the open branches while leaving the buttons in place. Buttons wrap onto new rows when they do not fit.
 7. **All branches in the left sidebar.** The vertical list updates immediately after a branch is created, renamed or deleted. Nesting is shown with indentation and guide lines, color with a dot and accent bar, and the message count on the right. Clicking a row opens that branch and its full parent chain.
-8. **Import into Ren’Py.** A separate “Импорт в Ren’Py” button in the header opens a window with a full `.rpy` preview, counters and a `label start` checkbox. The file is saved as UTF-8 atomically; characters, dialogue, `menu` blocks and jumps are generated by the dedicated module `renpad/rpy_export.py`.
+8. **Import into Ren’Py.** A separate “Import into Ren’Py” button in the header opens a window with a full `.rpy` preview, counters and a `label start` checkbox. The file is saved as UTF-8 atomically; characters, dialogue, `menu` blocks and jumps are generated by the dedicated module `renpad/rpy_export.py`.
+9. **Interface language.** The **EN / RU** button in the header switches the entire interface between English and Russian without restarting the app: all panels, buttons, tooltips, dialogs, dates, messages, toasts and generated `.rpy` comments. The current branch, selected author and unsent draft are preserved, and the choice is stored in `settings.json`.
 
 Additional behavior:
 
@@ -48,7 +50,8 @@ Additional behavior:
 - editing a character updates their name, role (`define` name), color and glyph in all their messages;
 - the root branch can be renamed and recolored but cannot be deleted;
 - deleting a branch also deletes its nested branches and their messages, only after a confirmation that shows the counts;
-- if all characters are deleted, sending is disabled until a new character is created; the already typed text stays in the input field.
+- if all characters are deleted, sending is disabled until a new character is created; the already typed text stays in the input field;
+- the first launch uses English; the language button switches to Russian and back, and the chosen language is restored on the next start.
 
 ## Quick Start
 
@@ -93,26 +96,36 @@ python main.py --demo
 
 ## Usage
 
+### Language
+
+The header has a compact language button that shows the active language code: **EN** or **RU**. Click it to switch to the other language.
+
+- English is the default on first launch. The selected language is saved in `settings.json` next to `data.json` and restored on the next start.
+- The switch is immediate and applies to the main window, sidebar, message cards, composer, dialogs, placeholders, error messages, dates, plural forms, toasts, the Ren’Py preview and the generated `.rpy` comments and “Continue” caption.
+- The current branch, the selected author and any unsent draft in the message field are kept. The message feed returns to the latest message.
+- Close the **Characters** window before switching: if it is open, RenPad shows a hint and keeps the current language so unsaved form changes are not lost.
+- Starter characters and the `--demo` story are created in the language that is active when the data file is first created. Existing story content is never retranslated automatically — only the interface changes.
+
 ### Characters
 
-1. Click “Персонажи” in the header or on the dark sidebar.
-2. In the separate window, choose an existing character or click “Новый персонаж”.
-3. Enter a name. In “Роль или подпись · имя в Ren’Py”, enter a Latin identifier such as `iskra` or `guide_2`; it becomes the `define` name in `.rpy`:
+1. Click “Characters” in the header or on the dark sidebar.
+2. In the separate window, choose an existing character or click “New character”.
+3. Enter a name. In “Role or caption · Ren’Py define name”, enter a Latin identifier such as `spark` or `guide_2`; it becomes the `define` name in `.rpy`:
    - only Latin letters, digits and `_` are allowed; the first character must be a letter or `_`;
    - the role must not match another character’s role, even in a different case;
    - Python keywords and Ren’Py reserved names (`menu`, `label`, `renpy`, `Character`, `narrator`, etc.) are not allowed.
    Choose a color and glyph. The preview at the bottom of the card shows the result immediately.
-4. Click “Создать персонажа” / “Сохранить изменения”. The changes go into `data.json`, and the “On behalf of” list in the main window updates.
+4. Click “Create character” / “Save changes”. The changes go into `data.json`, and the “FROM” list in the main window updates.
 
-On first launch there are two starter characters: «Искра» (role `iskra`) and «Маяк» (role `mayak`). They can be renamed, recolored or deleted. The demo story also includes «Тихий Ветер» with the role `wind`.
+On first launch in English mode there are two starter characters: **Spark** (role `spark`) and **Beacon** (role `beacon`). The demo story also includes **Quiet Wind** with the role `wind`. In Russian mode the starter characters are «Искра» (`iskra`) and «Маяк» (`mayak`), and the demo includes «Тихий Ветер» (`wind`). Characters can be renamed, recolored or deleted in either language.
 
 If an older `data.json` still has a Cyrillic role, the app opens the data but blocks export to `.rpy` and shows which character needs to be fixed.
 
-![Character window](docs/screenshots/characters.png)
+![Character window](docs/screenshots/en/characters.png)
 
 ### Messages
 
-1. Choose who is speaking in the “On behalf of” list.
+1. Choose who is speaking in the “FROM” list.
 2. Type the text and press `Enter` or click “Send”.
 3. Each message offers:
    - **Copy** — the whole text to the clipboard; you can also select part of the text with the mouse and press `Ctrl+C`;
@@ -128,27 +141,27 @@ If an older `data.json` still has a Cyrillic role, the app opens the data but bl
 - Rename a branch or change its color via the pencil next to the current branch title, or “…” in the left list → “Configure branch…”.
 - Delete a branch via “…” → “Delete branch”, or “Configure branch…” → “Delete branch”. Nested branches and their messages are deleted with it after confirmation.
 
-![Nested branch: the active button and a three-level tree on the left](docs/screenshots/branch-nested.png)
+![Nested branch: the active button and a three-level tree on the left](docs/screenshots/en/branch-nested.png)
 
 ## Import into Ren’Py (.rpy)
 
-Click **“Импорт в Ren’Py”** in the main window header. A dialog opens with a preview of the future `.rpy`, counters for characters, branches and messages, and the checkbox “Add `label start` (for a new project)”.
+Click **“Import into Ren’Py”** in the main window header. A dialog opens with a preview of the future `.rpy`, counters for characters, branches and messages, and the checkbox “Add `label start` (for a new project)”.
 
-![Ren’Py import dialog with a .rpy preview](docs/screenshots/rpy-export.png)
+![Ren’Py import dialog with a .rpy preview](docs/screenshots/en/rpy-export.png)
 
 ### What Goes into the File
 
 - **Characters.** Every active character gets a line like:
 
   ```renpy
-  define iskra = Character("Искра", who_color="#CC6447")
+  define spark = Character("Spark", who_color="#CC6447")
   ```
 
-  The `define` name comes from “Role or caption”, the display name from “Name”, and the color from the character’s color. The glyph and human-readable caption are not transferred to `.rpy`: the standard `Character` does not display them. If a character was deleted after sending messages, the exporter creates a separate `define` from the saved snapshot; if its role collides with a new character, a suffix is added (`iskra_2`) so the lines never get mixed up.
+  The `define` name comes from “Role or caption”, the display name from “Name”, and the color from the character’s color. The glyph and human-readable caption are not transferred to `.rpy`: the standard `Character` does not display them. If a character was deleted after sending messages, the exporter creates a separate `define` from the saved snapshot; if its role collides with a new character, a suffix is added (`spark_2`) so the lines never get mixed up.
 - **Messages.** Every message becomes a say statement:
 
   ```renpy
-  iskra "Слева шумит море, справа поднимается лес."
+  spark "The sea roars on the left, the forest rises on the right."
   ```
 
   Quotes, backslashes, newlines, `[`, `{` and `%` are escaped so plain text cannot turn into Ren’Py interpolation or text tags. See the [Ren’Py text documentation](https://www.renpy.org/doc/html/text.html) for these characters.
@@ -159,36 +172,36 @@ Click **“Импорт в Ren’Py”** in the main window header. A dialog ope
       jump renpad_root
 
   label renpad_root:
-      iskra "Слева шумит море, справа поднимается лес."
+      spark "The sea roars on the left, the forest rises on the right."
       menu:
-          "Тропа к маяку":
+          "Path to the Lighthouse":
               jump renpad_branch_1
-          "Лесная тропа":
+          "Forest Trail":
               jump renpad_branch_2
-          "Тропа вдоль реки":
+          "River Path":
               jump renpad_branch_3
       return
 
   label renpad_branch_1:
-      mayak "Солёный ветер бьёт в лицо."
+      beacon "The salt wind stings our faces."
       return
   ```
 
-  Unlike the viewer app, Ren’Py executes only the selected choice. The bodies of other branches are not inlined into `menu`; only jumps to their labels are generated.
+  Unlike the viewer app, Ren’Py executes only the selected choice. The bodies of other branches are not inlined into `menu`; only jumps to their labels are generated. Service comments (`# Characters`, `# Branch: …`) and the automatic continuation caption follow the active interface language: English mode writes `# Generated by RenPad.` and `"Continue"`, while Russian mode writes the Russian equivalents.
 
 ### When a Branching Message Has Its Own Continuation
 
 In RenPad a branch can start after any message, even if the parent branch has more messages after that point. Ren’Py requires a choice after `menu`, so the exporter:
 
 1. finishes the current label after the `menu`;
-2. adds a **“Продолжить”** (Continue) choice that jumps to a separate label containing the remaining parent branch text;
+2. adds a **“Continue”** choice (Russian UI: “Продолжить”) that jumps to a separate label containing the remaining parent branch text;
 3. repeats the same process for any later forks.
 
 If the fork is at the last message of a branch, there is no “Continue” choice — only user-created branches are offered. An empty branch receives `pass` and `return` so its label remains valid.
 
 ### Labels and Entry Point
 
-- Every label is prefixed with `renpad_`: the root is `renpad_root`, branches are `renpad_branch_1`, `renpad_branch_2`, … in creation order. Tails after forks look like `renpad_root_after_2`. Cyrillic branch names never enter label names and cannot break the syntax.
+- Every label is prefixed with `renpad_`: the root is `renpad_root`, branches are `renpad_branch_1`, `renpad_branch_2`, … in creation order. Tails after forks look like `renpad_root_after_2`. Branch names in any language never enter label names and cannot break the syntax.
 - **“Add label start”** is checked by default. It suits a new project: save the file, put it into the `game/` folder of a Ren’Py project and run the project. Ren’Py compiles the `.rpy` automatically.
 - If you add the file to an **existing** project, uncheck the option to avoid a second `label start`. Invoke the story from your own script:
 
@@ -224,7 +237,9 @@ Branch colors and character glyphs are features of the RenPad interface and are 
 | macOS | `~/Library/Application Support/RenPad/data.json` |
 | Linux | `$XDG_DATA_HOME/renpad/data.json` or `~/.local/share/renpad/data.json` |
 
-The path can be overridden with `--data-dir` or the `RENPAD_DATA_DIR` environment variable. The exact path of the currently open file is shown in the tooltip of “Autosave enabled”.
+The path can be overridden with `--data-dir` or the `RENPAD_DATA_DIR` environment variable. The exact path of the currently open file is shown in the tooltip of “Autosave on”.
+
+The interface language is stored in `settings.json` in the same folder: `{"language": "en"}` or `{"language": "ru"}`. English is used when the file is missing or contains an unsupported value. The file is written atomically and preserves any additional keys.
 
 The file format is version `1` and has three main lists:
 
@@ -234,8 +249,8 @@ The file format is version `1` and has three main lists:
   "characters": [
     {
       "id": "ch_…",
-      "name": "Маяк",
-      "role": "mayak",
+      "name": "Beacon",
+      "role": "beacon",
       "color": "#3F7C85",
       "glyph": "moon"
     }
@@ -243,14 +258,14 @@ The file format is version `1` and has three main lists:
   "branches": [
     {
       "id": "root",
-      "name": "Основная ветка",
+      "name": "Main branch",
       "color": "#2F5D50",
       "parent_branch_id": null,
       "anchor_message_id": null
     },
     {
       "id": "br_…",
-      "name": "Тропа к маяку",
+      "name": "Path to the Lighthouse",
       "color": "#3F7C85",
       "parent_branch_id": "root",
       "anchor_message_id": "msg_…"
@@ -264,12 +279,12 @@ The file format is version `1` and has three main lists:
       "author_id": "ch_…",
       "author": {
         "id": "ch_…",
-        "name": "Маяк",
-        "role": "mayak",
+        "name": "Beacon",
+        "role": "beacon",
         "color": "#3F7C85",
         "glyph": "moon"
       },
-      "text": "Солёный ветер бьёт в лицо…",
+      "text": "The salt wind stings our faces…",
       "created_at": "2026-12-30T15:31:02+00:00",
       "edited_at": null
     }
@@ -283,13 +298,14 @@ Tree structure:
 - messages inside one branch form a linear chain via `parent_id`; the first message of a branch points to its `anchor_message_id`;
 - `author` in a message is a snapshot of the author card; it stays even if the character is deleted;
 - `role` is the Latin identifier used for `define` in Ren’Py; active characters have unique roles (case-insensitive). Legacy data with a Cyrillic role still loads, but must be fixed before export to `.rpy`;
-- `edited_at` is filled in when the message is edited.
+- `edited_at` is filled in when the message is edited;
+- story text, names and branch names are user content and are not translated when the interface language changes.
 
 Saving is atomic: the data is written and `fsync`-ed to a temporary `data.json.tmp`, then `os.replace` moves it over `data.json`. A sent message therefore never leaves a half-written file. If `data.json` is corrupted or has an unknown version, the app backs it up as `data.corrupt-YYYYMMDD-HHMMSS.json`, starts a new workspace and shows a notice. A single running instance always keeps the file consistent. Two copies running concurrently against the same data folder are not synchronized — use a separate `--data-dir` for a second profile.
 
 ## Vector Graphics
 
-- `renpad/icons.py` — 32 SVG icons: branch, send, copy, edit, characters, `.rpy` file, trash, palette, character glyphs, warnings and more. Each icon is a set of SVG paths rendered in the required color and size, including High DPI.
+- `renpad/icons.py` — 33 SVG icons: branch, send, copy, edit, characters, `.rpy` file, language globe, trash, palette, character glyphs, warnings and more. Each icon is a set of SVG paths rendered in the required color and size, including High DPI.
 - `renpad/widgets.py` — vector avatars (colored circle + glyph), logo, color dots, branch connector and message cards (drawn in `paintEvent`).
 - `renpad/chat.py` — feed background with a dot grid and soft color spots, empty-state illustration, empty-branch hint.
 - `renpad/dialogs.py` — vector color swatches with a checkmark, glyph buttons, confirmation badges.
@@ -310,6 +326,7 @@ Branch heading colors are computed by `readable_on()`: if the branch color has i
 | `renpad/storage.py` | `Character`, `Branch`, `Message`, the `Store`, validation, atomic saving and recovery. |
 | `renpad/theme.py` | Palette, fonts, QSS, contrast calculations for headings and disabled controls. |
 | `renpad/icons.py` | SVG icons and the application icon. |
+| `renpad/i18n.py` | English source strings, the Russian translation catalog, plurals, language setting load/save, missing-translation diagnostics. Pure Python, shared by the UI, storage and exporter. |
 | `renpad/widgets.py` | Vector primitives, `ElidedLabel`, `FlowLayout`, message card, branch buttons, character picker, toast. |
 | `renpad/sidebar.py` | Dark sidebar with all branches and the current-branch header. |
 | `renpad/chat.py` | Scrollable feed, branch buttons, empty states. |
@@ -318,13 +335,14 @@ Branch heading colors are computed by `readable_on()`: if the branch color has i
 | `renpad/main_window.py` | Main window and wiring between components. |
 | `renpad/rpy_export.py` | Standalone `.rpy` generator: `define`, escaping, labels, `menu`, `jump`, “Continue”, synthetic authors, atomic writing. Has no Qt dependency. |
 | `renpad/rpy_dialog.py` | “Import into Ren’Py” window: preview, checks, `start` checkbox, file selection and saving. |
-| `renpad/demo.py` | Demo story for `--demo`. |
-| `renpad/utils.py` | Date formatting, Russian pluralization, text shortening. |
+| `renpad/demo.py` | Demo story for `--demo` in English and Russian. |
+| `renpad/utils.py` | Localized date formatting and text shortening. |
 | `tests/test_storage.py` | 19 tests for the model, saving, branches, characters, Latin roles and file recovery. |
 | `tests/test_rpy_export.py` | 17 tests for the `.rpy` generator: characters, escaping, `menu`, “Continue”, nesting, deleted authors, validation, atomic writing. |
-| `tests/test_ui.py` | 21 interface tests: sending, copying, editing, branches, sidebar, scrolling, roles, import dialog and the header button. |
-| `tools/make_screenshots.py` | Rebuilds the README screenshots. |
-| `docs/screenshots/` | Screenshots produced from the demo data. |
+| `tests/test_i18n.py` | 9 tests for the language core: English source strings, Russian catalog coverage and placeholders, plurals, settings round-trip, language-specific seeds/demo, English `.rpy`, localized dates. |
+| `tests/test_ui.py` | 24 interface tests: sending, copying, editing, branches, sidebar, scrolling, roles, import dialog, header buttons, English UI and switching EN ↔ RU. |
+| `tools/make_screenshots.py` | Rebuilds both the English and Russian README screenshots. |
+| `docs/screenshots/en/`, `docs/screenshots/ru/` | Screenshots produced from the demo data in the corresponding interface language. |
 
 ## Tests
 
@@ -352,12 +370,18 @@ What is covered:
 - three branches → three `menu` entries and three jumps; a mid-branch fork adds “Continue” and a separate tail label; nested and empty branches;
 - preserving authors deleted after sending messages and disambiguating colliding roles with a suffix;
 - blocking export for legacy Cyrillic or duplicate roles, the “Fix characters” button, preview and the `label start` checkbox;
-- saving `.rpy` from the import window and from the header button, adding the extension and leaving no temporary files.
+- saving `.rpy` from the import window and from the header button, adding the extension and leaving no temporary files;
+- English source strings and a complete Russian catalog (all `tr()` keys, matching placeholders), plural forms in both languages and localized dates;
+- saving/loading the language in `settings.json`, including atomic write, preserving extra keys, fallback for unknown/corrupt files;
+- English and Russian starter characters and demo stories (3 characters, 6 branches, 13 messages); English `.rpy` output contains English comments, labels, “Continue” and no Cyrillic;
+- switching the interface with the header button while preserving the current branch, selected author and unsent draft;
+- blocking the language switch while the Characters window is open, then reopening that window in the new language;
+- English UI labels/actions and English `.rpy` preview, plus `--version` smoke checks.
 
 ### Verified
 
 - Python 3.12.8, PyQt5 5.15.11, Windows;
-- 57 tests: 19 storage, 17 `.rpy` generator, 21 UI — all passing;
+- 69 tests: 19 storage, 17 `.rpy` generator, 9 i18n, 24 UI — all passing;
 - the app launches normally (`python main.py`), in demo mode and with an overridden data folder;
 - the Ren’Py CLI/SDK is not installed in the test environment, so generated `.rpy` files are covered by text-level tests and checked against the Ren’Py documentation rather than run through `renpy lint`.
 
@@ -393,10 +417,10 @@ The original source files of RenPad are licensed under MIT, which is compatible 
 
 ## Screenshots
 
-The screenshots in `docs/screenshots/` are built from the demo story by:
+The screenshots are built from the demo story in both languages by:
 
 ```powershell
 python tools/make_screenshots.py
 ```
 
-The script uses the temporary `.screenshots-tmp` folder and does not touch your data. The folder contains `main.png`, `branch-nested.png`, `rpy-export.png` and `characters.png`.
+The script uses the temporary `.screenshots-tmp` folder and does not touch your data. It writes `main.png`, `branch-nested.png`, `rpy-export.png` and `characters.png` into `docs/screenshots/en/` and `docs/screenshots/ru/`. The English README shows the English set; the Russian README ([README_RU.md](README_RU.md)) shows the Russian set.

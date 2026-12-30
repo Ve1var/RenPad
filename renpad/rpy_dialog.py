@@ -22,6 +22,7 @@ from PyQt5.QtWidgets import (
 
 from . import theme
 from .icons import draw_icon, svg_icon
+from .i18n import plural_text, tr
 from .rpy_export import (
     RpyExportError,
     build_rpy,
@@ -29,7 +30,6 @@ from .rpy_export import (
     validate_export,
     write_rpy,
 )
-from .utils import plural_text
 from .widgets import VectorIcon
 
 
@@ -153,7 +153,7 @@ class RpyExportDialog(QDialog):
         self._issues: list[str] = []
 
         self.setObjectName("rpyExportDialog")
-        self.setWindowTitle("Импорт в Ren’Py")
+        self.setWindowTitle(tr("Import into Ren’Py"))
         self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
         self.setModal(True)
         self.setFixedWidth(660)
@@ -187,20 +187,22 @@ class RpyExportDialog(QDialog):
         layout.setContentsMargins(28, 22, 28, 20)
         layout.setSpacing(0)
 
-        caption = QLabel("ИМПОРТ В REN’PY")
+        caption = QLabel(tr("IMPORT INTO REN’PY"))
         caption.setObjectName("sectionCaption")
         caption.setFont(theme.make_font(10, QFont.Bold, letter_spacing=1.1))
         layout.addWidget(caption)
         layout.addSpacing(4)
-        title = QLabel("Текст и ветки — в .rpy")
+        title = QLabel(tr("Text and branches — into .rpy"))
         title.setObjectName("dialogTitle")
         title.setFont(theme.make_font(28, QFont.Bold, serif=True))
         title.setWordWrap(True)
         layout.addWidget(title)
         layout.addSpacing(4)
         subtitle = QLabel(
-            "Будут перенесены только персонажи, реплики и выборы. Фоны, изображения "
-            "и звук в сценарий не добавляются."
+            tr(
+                "Only characters, dialogue and choices are transferred. Backgrounds, "
+                "images and sound are not added to the script."
+            )
         )
         subtitle.setObjectName("dialogSubtitle")
         subtitle.setFont(theme.make_font(13))
@@ -222,7 +224,7 @@ class RpyExportDialog(QDialog):
         layout.addSpacing(10)
 
         self.start_checkbox = VectorCheckBox(
-            "Добавить label start (для нового проекта)", True, self
+            tr("Add label start (for a new project)"), True, self
         )
         self.start_checkbox.toggled.connect(self._on_option_changed)
         layout.addWidget(self.start_checkbox)
@@ -230,10 +232,10 @@ class RpyExportDialog(QDialog):
 
         preview_header = QHBoxLayout()
         preview_header.setContentsMargins(0, 0, 0, 0)
-        preview_caption = QLabel("ПРЕДПРОСМОТР .RPY")
+        preview_caption = QLabel(tr("PREVIEW .RPY"))
         preview_caption.setObjectName("fieldLabel")
         preview_caption.setFont(theme.make_font(10, QFont.Bold, letter_spacing=1.0))
-        preview_note = QLabel("персонажи · текст · ветки")
+        preview_note = QLabel(tr("characters · text · branches"))
         preview_note.setObjectName("fieldHint")
         preview_note.setFont(theme.make_font(11))
         preview_header.addWidget(preview_caption)
@@ -248,8 +250,10 @@ class RpyExportDialog(QDialog):
         self.preview.setLineWrapMode(QPlainTextEdit.NoWrap)
         self.preview.setFont(_mono_font())
         self.preview.setFixedHeight(218)
-        self.preview.setAccessibleName("Предпросмотр сценария Ren’Py")
-        self.preview.setToolTip("Полный текст будущего .rpy. Его можно выделить и скопировать.")
+        self.preview.setAccessibleName(tr("Ren’Py script preview"))
+        self.preview.setToolTip(
+            tr("The full text of the future .rpy. You can select and copy it.")
+        )
         layout.addWidget(self.preview)
         layout.addSpacing(8)
 
@@ -264,7 +268,7 @@ class RpyExportDialog(QDialog):
         self.error_label.setWordWrap(True)
         self.error_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
         error_layout.addWidget(self.error_label)
-        self.fix_button = QPushButton("Исправить персонажей")
+        self.fix_button = QPushButton(tr("Fix characters"))
         self.fix_button.setObjectName("secondaryButton")
         self.fix_button.setIcon(svg_icon("users", theme.INK_SOFT, 15))
         self.fix_button.setIconSize(QSize(15, 15))
@@ -284,7 +288,7 @@ class RpyExportDialog(QDialog):
         success_layout.addWidget(VectorIcon("check-circle", theme.SUCCESS, 19), 0, Qt.AlignTop)
         success_text = QVBoxLayout()
         success_text.setSpacing(2)
-        self.success_label = QLabel("Сценарий сохранён")
+        self.success_label = QLabel(tr("Script saved"))
         self.success_label.setObjectName("rpySuccessText")
         self.success_label.setFont(theme.make_font(12, QFont.DemiBold))
         self.success_path = QLabel("")
@@ -315,14 +319,14 @@ class RpyExportDialog(QDialog):
         footer = QHBoxLayout()
         footer.setSpacing(8)
         footer.addStretch(1)
-        self.cancel_button = QPushButton("Отмена")
+        self.cancel_button = QPushButton(tr("Cancel"))
         self.cancel_button.setObjectName("secondaryButton")
         self.cancel_button.setCursor(Qt.PointingHandCursor)
         self.cancel_button.setMinimumHeight(40)
         self.cancel_button.setAutoDefault(False)
         self.cancel_button.clicked.connect(self.reject)
         footer.addWidget(self.cancel_button)
-        self.save_button = QPushButton("Сохранить .rpy…")
+        self.save_button = QPushButton(tr("Save .rpy…"))
         self.save_button.setObjectName("primaryButton")
         self.save_button.setIcon(svg_icon("file-code", "#FFFDF8", 16))
         self.save_button.setIconSize(QSize(16, 16))
@@ -345,13 +349,13 @@ class RpyExportDialog(QDialog):
     def _refresh(self) -> None:
         stats = export_stats(self.store)
         self.characters_stat.setText(
-            plural_text(stats.characters, "персонаж", "персонажа", "персонажей")
+            plural_text(stats.characters, "character")
         )
         self.branches_stat.setText(
-            plural_text(stats.branches, "ветка", "ветки", "веток")
+            plural_text(stats.branches, "branch")
         )
         self.messages_stat.setText(
-            plural_text(stats.messages, "сообщение", "сообщения", "сообщений")
+            plural_text(stats.messages, "message")
         )
         self._issues = validate_export(self.store)
         self.io_error_label.hide()
@@ -360,18 +364,25 @@ class RpyExportDialog(QDialog):
             remaining = len(self._issues) - 1
             if remaining:
                 first_issue += (
-                    f"\n…и ещё {plural_text(remaining, 'проблема', 'проблемы', 'проблем')}. "
-                    "Полный список — в предпросмотре выше."
+                    "\n"
+                    + tr(
+                        "…and {problems} more. The full list is in the preview above.",
+                        problems=plural_text(remaining, "problem"),
+                    )
                 )
             self.error_label.setText(
-                "Сценарий пока нельзя собрать. Исправьте роли персонажей — "
-                "это имена define в Ren’Py:\n" + first_issue
+                tr(
+                    "The script cannot be built yet. Fix the character roles — "
+                    "they are the define names in Ren’Py:"
+                )
+                + "\n"
+                + first_issue
             )
             self.error_panel.show()
             self.save_button.setEnabled(False)
             preview_lines = [
-                "# Экспорт пока невозможен.",
-                "# Исправьте роли персонажей:",
+                tr("# Export is not possible yet."),
+                tr("# Fix the character roles:"),
             ]
             preview_lines.extend(f"# • {issue}" for issue in self._issues)
             self.preview.setPlainText("\n".join(preview_lines) + "\n")
@@ -381,7 +392,7 @@ class RpyExportDialog(QDialog):
             try:
                 text = build_rpy(self.store, include_start=self.start_checkbox.isChecked())
             except RpyExportError as exc:
-                text = "# Экспорт пока невозможен.\n" + "\n".join(
+                text = tr("# Export is not possible yet.") + "\n" + "\n".join(
                     f"# {line}" for line in str(exc).splitlines()
                 )
                 self.save_button.setEnabled(False)
@@ -393,21 +404,26 @@ class RpyExportDialog(QDialog):
 
         if self.start_checkbox.isChecked():
             self.hint_label.setText(
-                "Файл можно положить в папку game/ нового проекта Ren’Py и запустить. "
-                "Метки получают префикс renpad_, чтобы не пересекаться с вашим сценарием."
+                tr(
+                    "You can put the file into the game/ folder of a new Ren’Py project "
+                    "and run it. Labels are prefixed with renpad_ so they do not clash "
+                    "with your script."
+                )
             )
         else:
             self.hint_label.setText(
-                "label start не добавляется. Чтобы запустить историю из существующего "
-                "проекта, вызовите jump renpad_root или call renpad_root."
+                tr(
+                    "label start is not added. To run the story from an existing project, "
+                    "use jump renpad_root or call renpad_root."
+                )
             )
         self._schedule_fit_height()
 
     def _reset_saved_state(self) -> None:
         self.exported_path = None
         self.success_panel.hide()
-        self.cancel_button.setText("Отмена")
-        self.save_button.setText("Сохранить .rpy…")
+        self.cancel_button.setText(tr("Cancel"))
+        self.save_button.setText(tr("Save .rpy…"))
 
     def _on_option_changed(self, checked: bool) -> None:
         if self.exported_path is not None:
@@ -429,9 +445,9 @@ class RpyExportDialog(QDialog):
             return
         filename, _selected_filter = QFileDialog.getSaveFileName(
             self,
-            "Сохранить сценарий Ren’Py",
+            tr("Save Ren’Py script"),
             str(self._default_export_path()),
-            "Сценарий Ren’Py (*.rpy)",
+            tr("Ren’Py script (*.rpy)"),
         )
         if not filename:
             return
@@ -443,7 +459,9 @@ class RpyExportDialog(QDialog):
                 self.store, target, include_start=self.start_checkbox.isChecked()
             )
         except (RpyExportError, OSError) as exc:
-            self.io_error_label.setText(f"Не удалось сохранить .rpy: {exc}")
+            self.io_error_label.setText(
+                tr("Could not save .rpy: {error}", error=exc)
+            )
             self.io_error_label.show()
             self.success_panel.hide()
             self._schedule_fit_height()
@@ -455,12 +473,12 @@ class RpyExportDialog(QDialog):
         self.success_path.setText(
             f"{result.path}\n"
             f"define: {result.defines} · "
-            f"{plural_text(result.branches, 'ветка', 'ветки', 'веток')} · "
-            f"{plural_text(result.messages, 'сообщение', 'сообщения', 'сообщений')}"
+            f"{plural_text(result.branches, 'branch')} · "
+            f"{plural_text(result.messages, 'message')}"
         )
         self.success_panel.show()
-        self.cancel_button.setText("Закрыть")
-        self.save_button.setText("Сохранить ещё раз")
+        self.cancel_button.setText(tr("Close"))
+        self.save_button.setText(tr("Save again"))
         self.exported.emit(str(result.path))
         self._schedule_fit_height()
 

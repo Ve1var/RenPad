@@ -18,6 +18,7 @@ from renpad.storage import (
     StoreError,
     ValidationError,
 )
+from renpad.i18n import set_language
 
 
 class StorageTestCase(unittest.TestCase):
@@ -26,6 +27,7 @@ class StorageTestCase(unittest.TestCase):
         temp_root.mkdir(exist_ok=True)
         self.data_dir = temp_root / f"renpad-storage-{uuid.uuid4().hex[:10]}"
         self.data_dir.mkdir()
+        set_language("ru")
         self.store = Store(self.data_dir, seed_if_new=True)
         self.alice, self.bob = self.store.characters
 

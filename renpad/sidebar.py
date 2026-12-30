@@ -18,7 +18,12 @@ from PyQt5.QtWidgets import (
 
 from . import theme
 from .icons import svg_icon
-from .utils import plural_text
+from .i18n import (
+    get_language,
+    language_name,
+    plural_text,
+    tr,
+)
 from .widgets import (
     ColorDot,
     ElidedLabel,
@@ -57,7 +62,11 @@ class BranchItem(QWidget):
         self.setMouseTracking(True)
         self.setToolTip(
             branch.name
-            + (" · основная ветка" if self.full_depth == 0 else f" · вложенность {self.full_depth}")
+            + (
+                tr(" · root branch")
+                if self.full_depth == 0
+                else tr(" · depth {depth}", depth=self.full_depth)
+            )
         )
 
         layout = QHBoxLayout(self)
@@ -83,15 +92,18 @@ class BranchItem(QWidget):
         self.count_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         self.count_label.setMinimumWidth(18)
         self.count_label.setToolTip(
-            f"{plural_text(message_count, 'сообщение', 'сообщения', 'сообщений')} в ветке"
+            tr(
+                "{messages} in this branch",
+                messages=plural_text(message_count, "message"),
+            )
         )
         layout.addWidget(self.count_label, 0, Qt.AlignVCenter)
 
         self.menu_button = make_icon_button(
             "more",
             "#B8C9BE" if active else "#91A69A",
-            tooltip="Настроить ветку: название, цвет или удаление",
-            accessible_name=f"Действия с веткой {branch.name}",
+            tooltip=tr("Configure branch: name, color or deletion"),
+            accessible_name=tr("Actions for branch {name}", name=branch.name),
             object_name="branchMenuButton",
             size=28,
             icon_size=16,
@@ -99,7 +111,9 @@ class BranchItem(QWidget):
         )
         self.menu_button.clicked.connect(self._open_menu)
         layout.addWidget(self.menu_button, 0, Qt.AlignVCenter)
-        self.setAccessibleName(f"Ветка {branch.name}" + (", текущая" if active else ""))
+        self.setAccessibleName(
+            tr("Branch {name}", name=branch.name) + (tr(", current") if active else "")
+        )
 
     def _open_menu(self) -> None:
         position = self.menu_button.mapToGlobal(QPoint(0, self.menu_button.height() + 3))
@@ -177,7 +191,7 @@ class SidebarPanel(QFrame):
         title = QLabel("RenPad")
         title.setObjectName("brandTitle")
         title.setFont(theme.make_font(26, QFont.Bold, serif=True))
-        subtitle = QLabel("разговоры с продолжением")
+        subtitle = QLabel(tr("stories that continue"))
         subtitle.setObjectName("brandSubtitle")
         subtitle.setFont(theme.make_font(11))
         brand_text.addWidget(title)
@@ -195,7 +209,7 @@ class SidebarPanel(QFrame):
 
         section = QHBoxLayout()
         section.setSpacing(8)
-        section_title = QLabel("ВСЕ ВЕТКИ")
+        section_title = QLabel(tr("ALL BRANCHES"))
         section_title.setObjectName("sideCaption")
         section_title.setFont(theme.make_font(10, QFont.Bold, letter_spacing=1.1))
         self.total_label = QLabel("0")
@@ -203,7 +217,7 @@ class SidebarPanel(QFrame):
         self.total_label.setFont(theme.make_font(10, QFont.Bold))
         self.total_label.setAlignment(Qt.AlignCenter)
         self.total_label.setMinimumWidth(24)
-        self.total_label.setToolTip("Сколько веток в дереве")
+        self.total_label.setToolTip(tr("How many branches are in the tree"))
         section.addWidget(section_title)
         section.addStretch(1)
         section.addWidget(self.total_label)
@@ -234,13 +248,15 @@ class SidebarPanel(QFrame):
         hint_row = QHBoxLayout()
         hint_row.setSpacing(7)
         hint_icon = VectorIcon("branch-plus", "#8FA398", 14)
-        hint_label = QLabel("Новая ветка создаётся из сообщения")
+        hint_label = QLabel(tr("A new branch starts from a message"))
         hint_label.setObjectName("sideHint")
         hint_label.setFont(theme.make_font(11))
         hint_label.setWordWrap(True)
         hint_label.setToolTip(
-            "Нажмите «Ветка» под нужным сообщением, задайте название и цвет — "
-            "кнопка ветки появится прямо под этим сообщением."
+            tr(
+                "Click “Branch” under the desired message, set a name and a color — "
+                "the branch button will appear right under that message."
+            )
         )
         hint_row.addWidget(hint_icon, 0, Qt.AlignTop)
         hint_row.addWidget(hint_label, 1)
@@ -253,7 +269,7 @@ class SidebarPanel(QFrame):
         layout.addWidget(divider_two)
         layout.addSpacing(13)
 
-        self.characters_button = QPushButton("Персонажи")
+        self.characters_button = QPushButton(tr("Characters"))
         self.characters_button.setObjectName("sidebarCharactersButton")
         self.characters_button.setIcon(svg_icon("users", "#F8F2E6", 18))
         self.characters_button.setIconSize(QSize(18, 18))
@@ -267,12 +283,14 @@ class SidebarPanel(QFrame):
         status_row = QHBoxLayout()
         status_row.setSpacing(7)
         self.status_icon = VectorIcon("shield-check", "#E2BF76", 14)
-        self.status_label = QLabel("Автосохранение включено")
+        self.status_label = QLabel(tr("Autosave is on"))
         self.status_label.setObjectName("saveStatus")
         self.status_label.setFont(theme.make_font(11))
         self.status_label.setToolTip(
-            "Каждое изменение сразу записывается в data.json. "
-            "Отправленные сообщения сохраняют текст, автора и цвет."
+            tr(
+                "Every change is written to data.json immediately. "
+                "Sent messages keep their text, author and color."
+            )
         )
         status_row.addWidget(self.status_icon, 0, Qt.AlignVCenter)
         status_row.addWidget(self.status_label, 1, Qt.AlignVCenter)
@@ -305,7 +323,7 @@ class SidebarPanel(QFrame):
             self.items[branch.id] = item
         self.list_layout.addStretch(1)
         self.total_label.setText(str(len(store.branches)))
-        self.total_label.setToolTip(plural_text(len(store.branches), "ветка", "ветки", "веток"))
+        self.total_label.setToolTip(plural_text(len(store.branches), "branch"))
         QTimer.singleShot(0, self._reveal_active)
 
     def _reveal_active(self) -> None:
@@ -314,14 +332,17 @@ class SidebarPanel(QFrame):
             self.scroll.ensureWidgetVisible(item, 0, 18)
 
     def set_characters_count(self, count: int) -> None:
-        self.characters_button.setText(f"Персонажи   ·   {count}")
+        self.characters_button.setText(f"{tr('Characters')}   ·   {count}")
         self.characters_button.setAccessibleName(
-            f"Открыть персонажей, {plural_text(count, 'персонаж', 'персонажа', 'персонажей')}"
+            tr(
+                "Open characters, {characters}",
+                characters=plural_text(count, "character"),
+            )
         )
 
     def set_data_path(self, path: str) -> None:
         self.status_label.setToolTip(
-            f"Автосохранение включено. Файл данных:\n{path}"
+            tr("Autosave is on. Data file:\n{path}", path=path)
         )
 
 
@@ -329,6 +350,7 @@ class HeaderBar(QWidget):
     editRequested = pyqtSignal(str)
     charactersRequested = pyqtSignal()
     importRequested = pyqtSignal()
+    languageRequested = pyqtSignal(str)
 
     def __init__(self, parent: Optional[QWidget] = None):
         super().__init__(parent)
@@ -341,7 +363,7 @@ class HeaderBar(QWidget):
     def _build_ui(self) -> None:
         outer = QHBoxLayout(self)
         outer.setContentsMargins(32, 14, 32, 13)
-        outer.setSpacing(16)
+        outer.setSpacing(10)
 
         left = QVBoxLayout()
         left.setSpacing(0)
@@ -349,7 +371,7 @@ class HeaderBar(QWidget):
         eyebrow_row = QHBoxLayout()
         eyebrow_row.setSpacing(2)
         self.dot = ColorDot(theme.PINE, 8, ring=True, ring_color=theme.PINE)
-        self.eyebrow = QLabel("ТЕКУЩАЯ ВЕТКА")
+        self.eyebrow = QLabel(tr("CURRENT BRANCH"))
         self.eyebrow.setObjectName("eyebrowLabel")
         self.eyebrow.setFont(theme.make_font(10, QFont.Bold, letter_spacing=1.1))
         eyebrow_row.addWidget(self.dot, 0, Qt.AlignVCenter)
@@ -360,7 +382,7 @@ class HeaderBar(QWidget):
         title_row = QHBoxLayout()
         title_row.setSpacing(4)
         self.title_label = ElidedLabel(
-            "Основная ветка",
+            tr("Main branch"),
             color=theme.INK,
             font=theme.make_font(28, QFont.Bold, serif=True),
             parent=self,
@@ -369,8 +391,8 @@ class HeaderBar(QWidget):
         self.edit_button = make_icon_button(
             "edit",
             theme.INK_SOFT,
-            tooltip="Настроить ветку: название и цвет",
-            accessible_name="Настроить текущую ветку",
+            tooltip=tr("Configure branch: name and color"),
+            accessible_name=tr("Configure current branch"),
             size=34,
             icon_size=16,
             parent=self,
@@ -400,24 +422,47 @@ class HeaderBar(QWidget):
         title_row.addStretch(0)
         left.addLayout(title_row)
 
-        self.meta_label = QLabel("Пока нет сообщений")
+        self.meta_label = QLabel(tr("No messages yet"))
         self.meta_label.setObjectName("headerMeta")
         self.meta_label.setFont(theme.make_font(12))
         left.addWidget(self.meta_label)
         outer.addLayout(left, 1)
 
-        self.characters_button = QPushButton("Персонажи")
+        self.language_button = QPushButton(get_language().upper())
+        self.language_button.setObjectName("languageButton")
+        self.language_button.setIcon(svg_icon("globe", theme.INK_SOFT, 16))
+        self.language_button.setIconSize(QSize(16, 16))
+        self.language_button.setCursor(Qt.PointingHandCursor)
+        self.language_button.setMinimumHeight(36)
+        self.language_button.setFocusPolicy(Qt.TabFocus)
+        self.language_button.setToolTip(
+            tr(
+                "Language: {language}. Click to switch to {other}.",
+                language=language_name(),
+                other=language_name("ru" if get_language() == "en" else "en"),
+            )
+        )
+        self.language_button.setAccessibleName(
+            tr(
+                "Change language. Current language: {language}",
+                language=language_name(),
+            )
+        )
+        self.language_button.clicked.connect(self._toggle_language)
+
+        self.characters_button = QPushButton(tr("Characters"))
         self.characters_button.setObjectName("charactersButton")
         self.characters_button.setIcon(svg_icon("users", theme.INK_SOFT, 17))
         self.characters_button.setIconSize(QSize(17, 17))
         self.characters_button.setCursor(Qt.PointingHandCursor)
         self.characters_button.setMinimumHeight(38)
         self.characters_button.setFocusPolicy(Qt.TabFocus)
-        self.characters_button.setToolTip("Открыть окно создания и редактирования персонажей")
+        self.characters_button.setToolTip(
+            tr("Open the character creation and editing window")
+        )
         self.characters_button.clicked.connect(self.charactersRequested.emit)
-        outer.addWidget(self.characters_button, 0, Qt.AlignVCenter)
 
-        self.import_button = QPushButton("Импорт в Ren’Py")
+        self.import_button = QPushButton(tr("Import into Ren’Py"))
         self.import_button.setObjectName("importButton")
         self.import_button.setIcon(svg_icon("file-code", "#FFFDF8", 17))
         self.import_button.setIconSize(QSize(17, 17))
@@ -425,20 +470,32 @@ class HeaderBar(QWidget):
         self.import_button.setMinimumHeight(38)
         self.import_button.setFocusPolicy(Qt.TabFocus)
         self.import_button.setToolTip(
-            "Сформировать .rpy для Ren’Py: персонажи, текст и рабочие ветки"
+            tr("Generate a .rpy for Ren’Py: characters, text and working branches")
         )
-        self.import_button.setAccessibleName("Импорт истории в Ren’Py")
+        self.import_button.setAccessibleName(tr("Import the story into Ren’Py"))
         self.import_button.clicked.connect(self.importRequested.emit)
-        outer.addWidget(self.import_button, 0, Qt.AlignVCenter)
+
+        actions = QHBoxLayout()
+        actions.setSpacing(8)
+        actions.addWidget(self.language_button, 0, Qt.AlignVCenter)
+        actions.addWidget(self.characters_button, 0, Qt.AlignVCenter)
+        actions.addWidget(self.import_button, 0, Qt.AlignVCenter)
+        outer.addLayout(actions)
 
     def set_branch(self, branch, message_count: int, branch_count: int) -> None:
         self.branch_id = branch.id
         self.dot.set_color(branch.color)
         self.title_label.setText(branch.name)
         self.title_label.setTextColor(theme.readable_on(branch.color, "#F7F4ED", 5.0))
-        messages = plural_text(message_count, "сообщение", "сообщения", "сообщений")
-        branches = plural_text(branch_count, "ветка", "ветки", "веток")
-        self.meta_label.setText(f"{messages}  ·  {branches} в дереве")
+        messages = plural_text(message_count, "message")
+        branches = plural_text(branch_count, "branch")
+        self.meta_label.setText(
+            tr("{messages}  ·  {branches} in the tree", messages=messages, branches=branches)
+        )
+
+    def _toggle_language(self) -> None:
+        other = "ru" if get_language() == "en" else "en"
+        self.languageRequested.emit(other)
 
     def _emit_edit(self) -> None:
         if self.branch_id:

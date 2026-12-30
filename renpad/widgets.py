@@ -46,6 +46,7 @@ from PyQt5.QtWidgets import (
 
 from . import theme
 from .icons import draw_icon, svg_icon
+from .i18n import tr
 
 
 # --------------------------------------------------------------------------- векторные примитивы
@@ -497,10 +498,10 @@ class MessageCard(QFrame):
         name_column = QVBoxLayout()
         name_column.setSpacing(0)
         name_column.setContentsMargins(0, 1, 0, 0)
-        self.name_label = QLabel(author.get("name", "Без имени"))
+        self.name_label = QLabel(author.get("name") or tr("Unnamed"))
         self.name_label.setFont(theme.make_font(15, QFont.DemiBold))
         self.name_label.setStyleSheet(f"color: {theme.INK}; background: transparent;")
-        self.role_label = QLabel(author.get("role") or "Участник")
+        self.role_label = QLabel(author.get("role") or tr("Participant"))
         self.role_label.setFont(theme.make_font(12))
         self.role_label.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
         name_column.addWidget(self.name_label)
@@ -547,7 +548,7 @@ class MessageCard(QFrame):
         footer = QHBoxLayout()
         footer.setSpacing(2)
         footer.setContentsMargins(0, 0, 0, 0)
-        self.collapse_hint = QLabel("Нажмите на сообщение, чтобы скрыть ветки")
+        self.collapse_hint = QLabel(tr("Click the message to hide its branches"))
         self.collapse_hint.setObjectName("collapsedHint")
         self.collapse_hint.setFont(theme.make_font(11))
         self.collapse_hint.setVisible(self.collapsible)
@@ -559,11 +560,11 @@ class MessageCard(QFrame):
         normal_layout = QHBoxLayout(self.normal_actions)
         normal_layout.setContentsMargins(0, 0, 0, 0)
         normal_layout.setSpacing(1)
-        self.copy_button = _card_action("Копировать", "copy", theme.INK_SOFT, parent=self.normal_actions)
+        self.copy_button = _card_action(tr("Copy"), "copy", theme.INK_SOFT, parent=self.normal_actions)
         self.copy_button.setObjectName("cardAction")
-        self.edit_button = _card_action("Изменить", "edit", theme.INK_SOFT, parent=self.normal_actions)
+        self.edit_button = _card_action(tr("Edit"), "edit", theme.INK_SOFT, parent=self.normal_actions)
         self.branch_button = _card_action(
-            "Ветка", "branch", theme.PINE, object_name="cardActionAccent", parent=self.normal_actions
+            tr("Branch"), "branch", theme.PINE, object_name="cardActionAccent", parent=self.normal_actions
         )
         self.copy_button.clicked.connect(self._copy_text)
         self.edit_button.clicked.connect(self._begin_edit)
@@ -578,14 +579,14 @@ class MessageCard(QFrame):
         edit_layout = QHBoxLayout(self.edit_actions)
         edit_layout.setContentsMargins(0, 0, 0, 0)
         edit_layout.setSpacing(6)
-        self.inline_hint = QLabel("Ctrl+Enter — сохранить · Esc — отмена")
+        self.inline_hint = QLabel(tr("Ctrl+Enter — save · Esc — cancel"))
         self.inline_hint.setObjectName("inlineHint")
         self.inline_hint.setFont(theme.make_font(11))
-        self.save_edit_button = QPushButton("Сохранить", self.edit_actions)
+        self.save_edit_button = QPushButton(tr("Save"), self.edit_actions)
         self.save_edit_button.setObjectName("saveEditButton")
         self.save_edit_button.setCursor(Qt.PointingHandCursor)
         self.save_edit_button.clicked.connect(self._commit_edit)
-        self.cancel_edit_button = QPushButton("Отмена", self.edit_actions)
+        self.cancel_edit_button = QPushButton(tr("Cancel"), self.edit_actions)
         self.cancel_edit_button.setObjectName("cancelEditButton")
         self.cancel_edit_button.setCursor(Qt.PointingHandCursor)
         self.cancel_edit_button.clicked.connect(self._cancel_edit)
@@ -683,15 +684,15 @@ class MessageCard(QFrame):
         clipboard = QApplication.clipboard()
         if clipboard is not None:
             clipboard.setText(self.message.text)
-        self.copy_button.setText("Скопировано")
+        self.copy_button.setText(tr("Copied"))
         self.copy_button.setIcon(svg_icon("check", theme.SUCCESS, 14))
         self.copy_button.setIconSize(QSize(14, 14))
-        self.copy_button.setToolTip("Текст сообщения скопирован в буфер обмена")
+        self.copy_button.setToolTip(tr("Message text copied to the clipboard"))
         self._copy_timer.start(1700)
         self.copied.emit(self.message_id)
 
     def _reset_copy_button(self) -> None:
-        self.copy_button.setText("Копировать")
+        self.copy_button.setText(tr("Copy"))
         self.copy_button.setIcon(svg_icon("copy", theme.INK_SOFT, 14))
         self.copy_button.setIconSize(QSize(14, 14))
         self.copy_button.setToolTip("")
@@ -727,7 +728,7 @@ class MessageCard(QFrame):
             return
         text = self.editor.toPlainText().strip()
         if not text:
-            self.error_label.setText("Текст сообщения не может быть пустым.")
+            self.error_label.setText(tr("Message text cannot be empty."))
             self.error_label.show()
             self.editor.setFocus(Qt.OtherFocusReason)
             return
@@ -795,11 +796,16 @@ class BranchBar(QWidget):
             button.setCursor(Qt.PointingHandCursor)
             button.setFocusPolicy(Qt.TabFocus)
             button.setToolTip(
-                f"Ветка «{branch.name}» уже открыта. Нажмите на сообщение, чтобы скрыть её."
+                tr(
+                    "The “{name}” branch is already open. Click the message to hide it.",
+                    name=branch.name,
+                )
                 if active
-                else f"Открыть ветку «{branch.name}»"
+                else tr("Open the “{name}” branch", name=branch.name)
             )
-            button.setAccessibleName(f"Ветка {branch.name}" + (", открыта" if active else ""))
+            button.setAccessibleName(
+                tr("Branch {name}", name=branch.name) + (tr(", open") if active else "")
+            )
             button.setIcon(
                 svg_icon("chevron-up" if active else "chevron-down", fg, 14)
             )
@@ -935,7 +941,7 @@ class BranchBar(QWidget):
         painter.drawText(
             QRectF(self.LEFT_PAD + 21, 0, self.width() - self.LEFT_PAD - 24, self.CAPTION_HEIGHT),
             int(Qt.AlignLeft | Qt.AlignVCenter),
-            "ПРОДОЛЖИТЬ В ВЕТКЕ",
+            tr("CONTINUE IN A BRANCH"),
         )
         painter.end()
 
@@ -959,7 +965,7 @@ class CharacterDelegate(QStyledItemDelegate):
         if character is None:
             painter.setFont(theme.make_font(13))
             painter.setPen(QColor(theme.MUTED))
-            painter.drawText(rect.adjusted(12, 0, -12, 0), int(Qt.AlignLeft | Qt.AlignVCenter), "Нет персонажей")
+            painter.drawText(rect.adjusted(12, 0, -12, 0), int(Qt.AlignLeft | Qt.AlignVCenter), tr("No characters"))
             painter.restore()
             return
         avatar_size = 34
@@ -1024,7 +1030,7 @@ class CharacterCombo(QComboBox):
             self.setEnabled(True)
         else:
             self.setPlaceholderText("")
-            self.addItem("Нет персонажей")
+            self.addItem(tr("No characters"))
             self.setCurrentIndex(0)
         self.blockSignals(False)
         self._position_chevron()

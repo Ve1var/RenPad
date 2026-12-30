@@ -1,0 +1,381 @@
+"""Internationalization for RenPad (English source, Russian catalog).
+
+The module is pure Python and does not depend on Qt, so the storage layer and
+the Ren'Py exporter can use the same translation function as the interface.
+The active language is stored in ``settings.json`` next to ``data.json``.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+
+
+DEFAULT_LANGUAGE = "en"
+SUPPORTED_LANGUAGES = ("en", "ru")
+LANGUAGE_NAMES = {"en": "English", "ru": "Русский"}
+SETTINGS_FILENAME = "settings.json"
+
+_current_language = DEFAULT_LANGUAGE
+_missing_translations: set[str] = set()
+
+
+def normalize_language(language: str | None) -> str:
+    return language if language in SUPPORTED_LANGUAGES else DEFAULT_LANGUAGE
+
+
+def get_language() -> str:
+    return _current_language
+
+
+def set_language(language: str | None) -> str:
+    global _current_language
+    _current_language = normalize_language(language)
+    return _current_language
+
+
+def language_name(language: str | None = None) -> str:
+    return LANGUAGE_NAMES[normalize_language(language or _current_language)]
+
+
+def _read_settings(data_dir: str | os.PathLike[str]) -> dict:
+    path = Path(data_dir) / SETTINGS_FILENAME
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return raw if isinstance(raw, dict) else {}
+
+
+def load_language(data_dir: str | os.PathLike[str]) -> str:
+    raw = _read_settings(data_dir)
+    return normalize_language(raw.get("language"))
+
+
+def save_language(data_dir: str | os.PathLike[str], language: str) -> None:
+    language = normalize_language(language)
+    directory = Path(data_dir)
+    directory.mkdir(parents=True, exist_ok=True)
+    settings = _read_settings(directory)
+    settings["language"] = language
+    path = directory / SETTINGS_FILENAME
+    temp = path.with_name(path.name + ".tmp")
+    try:
+        with temp.open("w", encoding="utf-8", newline="\n") as handle:
+            json.dump(settings, handle, ensure_ascii=False, indent=2)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temp, path)
+    except Exception:
+        try:
+            temp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
+
+
+def tr(text: str, **kwargs) -> str:
+    """Return ``text`` in the active language and format named placeholders."""
+    template = text
+    if _current_language == "ru":
+        translated = RU_TRANSLATIONS.get(text)
+        if translated is None:
+            _missing_translations.add(text)
+        else:
+            template = translated
+    return template.format(**kwargs) if kwargs else template
+
+
+_EN_PLURALS = {
+    "message": ("message", "messages"),
+    "branch": ("branch", "branches"),
+    "character": ("character", "characters"),
+    "problem": ("problem", "problems"),
+}
+_RU_PLURALS = {
+    "message": ("сообщение", "сообщения", "сообщений"),
+    "branch": ("ветка", "ветки", "веток"),
+    "character": ("персонаж", "персонажа", "персонажей"),
+    "problem": ("проблема", "проблемы", "проблем"),
+}
+
+
+def plural_text(number: int, unit: str, language: str | None = None) -> str:
+    """Return a counted noun phrase, e.g. ``3 branches`` / ``3 ветки``."""
+    lang = normalize_language(language) if language is not None else _current_language
+    if lang == "ru":
+        one, few, many = _RU_PLURALS[unit]
+        mod_100 = abs(number) % 100
+        mod_10 = abs(number) % 10
+        if 11 <= mod_100 <= 19:
+            form = many
+        elif mod_10 == 1:
+            form = one
+        elif 2 <= mod_10 <= 4:
+            form = few
+        else:
+            form = many
+        return f"{number} {form}"
+    one, many = _EN_PLURALS[unit]
+    return f"{number} {one if abs(number) == 1 else many}"
+
+
+def missing_translations() -> list[str]:
+    """Keys requested in Russian mode that have no Russian translation yet."""
+    return sorted(_missing_translations)
+
+
+def reset_missing_translations() -> None:
+    _missing_translations.clear()
+
+
+# English source strings are keys; values are Russian translations.
+RU_TRANSLATIONS: dict[str, str] = {
+    # Application and recovery
+    "Could not open the data folder:\n{folder}\n\n{error}\n\nTry launching the app with --data-dir pointing to an accessible folder.": "Не удалось открыть папку с данными:\n{folder}\n\n{error}\n\nПопробуйте запустить приложение с параметром --data-dir, указав доступную папку.",
+    "Data file recovered": "Файл данных восстановлен",
+    "The previous data.json could not be read, so the app started a new workspace. A damaged copy was saved next to it:\n{backup}": "Прежний файл data.json не удалось прочитать, поэтому приложение начало новое пространство. Повреждённая копия сохранена рядом:\n{backup}",
+    "Got it": "Понятно",
+    "RenPad — branching dialogues": "RenPad — ветвящиеся диалоги",
+    # Empty state and chat
+    "Your story starts here": "Здесь начинается ваша история",
+    "Write the first message, create characters, and keep the conversation going in new branches — each with its own name and color.": "Напишите первое сообщение, создайте персонажей и продолжайте разговор в новых ветках — у каждой будет своё название и цвет.",
+    "Create character": "Создать персонажа",
+    "Write a message": "Написать сообщение",
+    "The “{name}” branch is empty for now": "Ветка «{name}» пока пуста",
+    "Write the first message in the field below — it will start this branch.": "Напишите первое сообщение в поле ниже — оно начнёт эту ветку.",
+    "Choose a voice": "Выберите голос",
+    "Create a character or pick a ready one.": "Создайте персонажа или возьмите готового.",
+    "It is saved as soon as you send it.": "Оно сохранится сразу после отправки.",
+    "Branch the story": "Разветвите историю",
+    "Click “Branch” under any message.": "Нажмите «Ветка» под любым сообщением.",
+    # Composer
+    "FROM": "ОТ ИМЕНИ",
+    "Choose which character sends the message": "Выберите, от имени какого персонажа отправить сообщение",
+    "Main branch": "Основная ветка",
+    "Write a message…": "Напишите сообщение…",
+    "Enter — send  ·  Shift+Enter — new line": "Enter — отправить  ·  Shift+Enter — новая строка",
+    "Send": "Отправить",
+    "Send the message and save it immediately (Enter)": "Отправить сообщение и сразу сохранить его (Enter)",
+    "Branch “{name}”": "Ветка «{name}»",
+    "The new message will be added to the “{name}” branch": "Новое сообщение будет добавлено в ветку «{name}»",
+    "Create a character first — you will write on their behalf": "Сначала создайте персонажа — от его имени вы будете писать",
+    # Common actions
+    "Continue": "Продолжить",
+    "Cancel": "Отмена",
+    "Delete": "Удалить",
+    "Close": "Закрыть",
+    "Save": "Сохранить",
+    "Save changes": "Сохранить изменения",
+    "Create branch": "Создать ветку",
+    "Delete branch": "Удалить ветку",
+    "Delete branch?": "Удалить ветку?",
+    "Another color…": "Другой цвет…",
+    "Choose a custom color…": "Выбрать свой цвет…",
+    "Custom color": "Свой цвет",
+    # Message card
+    "Click the message to hide its branches": "Нажмите на сообщение, чтобы скрыть ветки",
+    "Copy": "Копировать",
+    "Edit": "Изменить",
+    "Branch": "Ветка",
+    "Ctrl+Enter — save · Esc — cancel": "Ctrl+Enter — сохранить · Esc — отмена",
+    "Copied": "Скопировано",
+    "Message text copied": "Текст сообщения скопирован",
+    "Message text copied to the clipboard": "Текст сообщения скопирован в буфер обмена",
+    "Message text cannot be empty.": "Текст сообщения не может быть пустым.",
+    "CONTINUE IN A BRANCH": "ПРОДОЛЖИТЬ В ВЕТКЕ",
+    "Unnamed": "Без имени",
+    "Participant": "Участник",
+    "No characters": "Нет персонажей",
+    "The “{name}” branch is already open. Click the message to hide it.": "Ветка «{name}» уже открыта. Нажмите на сообщение, чтобы скрыть её.",
+    "Open the “{name}” branch": "Открыть ветку «{name}»",
+    "Branch {name}": "Ветка {name}",
+    ", open": ", открыта",
+    # Sidebar and header
+    " · root branch": " · основная ветка",
+    " · depth {depth}": " · вложенность {depth}",
+    "{messages} in this branch": "{messages} в ветке",
+    "Configure branch: name, color or deletion": "Настроить ветку: название, цвет или удаление",
+    "Actions for branch {name}": "Действия с веткой {name}",
+    ", current": ", текущая",
+    "stories that continue": "разговоры с продолжением",
+    "ALL BRANCHES": "ВСЕ ВЕТКИ",
+    "How many branches are in the tree": "Сколько веток в дереве",
+    "A new branch starts from a message": "Новая ветка создаётся из сообщения",
+    "Click “Branch” under the desired message, set a name and a color — the branch button will appear right under that message.": "Нажмите «Ветка» под нужным сообщением, задайте название и цвет — кнопка ветки появится прямо под этим сообщением.",
+    "Characters": "Персонажи",
+    "Autosave is on": "Автосохранение включено",
+    "Every change is written to data.json immediately. Sent messages keep their text, author and color.": "Каждое изменение сразу записывается в data.json. Отправленные сообщения сохраняют текст, автора и цвет.",
+    "Open characters, {characters}": "Открыть персонажей, {characters}",
+    "Autosave is on. Data file:\n{path}": "Автосохранение включено. Файл данных:\n{path}",
+    "CURRENT BRANCH": "ТЕКУЩАЯ ВЕТКА",
+    "No messages yet": "Пока нет сообщений",
+    "Language: {language}. Click to switch to {other}.": "Язык: {language}. Нажмите, чтобы переключить на {other}.",
+    "Change language. Current language: {language}": "Сменить язык. Текущий язык: {language}",
+    "Open the character creation and editing window": "Открыть окно создания и редактирования персонажей",
+    "Generate a .rpy for Ren’Py: characters, text and working branches": "Сформировать .rpy для Ren’Py: персонажи, текст и рабочие ветки",
+    "Import the story into Ren’Py": "Импорт истории в Ren’Py",
+    "Import into Ren’Py": "Импорт в Ren’Py",
+    "{messages}  ·  {branches} in the tree": "{messages}  ·  {branches} в дереве",
+    "Configure branch: name and color": "Настроить ветку: название и цвет",
+    "Configure current branch": "Настроить текущую ветку",
+    # Characters window
+    "Glyph “{label}”": "Значок «{label}»",
+    "Glyph {label}": "Значок {label}",
+    ", selected": ", выбран",
+    "Characters — RenPad": "Персонажи — RenPad",
+    "CHARACTERS": "ПЕРСОНАЖИ",
+    "Who is speaking?": "Кто говорит?",
+    "Create voices for your story — each one gets a name, a Ren’Py role and a color.": "Создавайте голоса вашей истории — у каждого будет имя, роль для Ren’Py и цвет.",
+    "New character": "Новый персонаж",
+    "Messages keep the name and color of the author even if the card is edited or deleted.": "Сообщения сохраняют имя и цвет автора, даже если карточку изменить или удалить.",
+    "CHARACTER CARD": "КАРТОЧКА ПЕРСОНАЖА",
+    "The name, Ren’Py role, color and glyph appear on the card and in messages.": "Имя, роль для Ren’Py, цвет и значок появятся в карточке и сообщениях.",
+    "NAME": "ИМЯ",
+    "For example, Asya": "Например, Ася",
+    "Character name": "Имя персонажа",
+    "ROLE OR CAPTION · REN’PY DEFINE NAME": "РОЛЬ ИЛИ ПОДПИСЬ · ИМЯ В REN’PY",
+    "iskra, guide, wind…": "iskra, guide, wind…",
+    "Role or caption — define name in Ren’Py": "Роль или подпись — имя define в Ren’Py",
+    "Latin letters, digits and “_” only; starts with a letter or “_”. For example: iskra. The name must be unique among all characters.": "Только латиница, цифры и «_»; начинается с буквы или «_». Например: iskra. Имя должно быть уникальным среди всех персонажей.",
+    "COLOR": "ЦВЕТ",
+    "GLYPH": "ЗНАЧОК",
+    "HOW THE CHARACTER WILL APPEAR IN THE CONVERSATION": "ТАК ПЕРСОНАЖ ПОЯВИТСЯ В ПЕРЕПИСКЕ",
+    "Ren’Py role": "Роль для Ren’Py",
+    "“Hi! I’m starting this story.”": "«Привет! Я начинаю эту историю».",
+    "Nobody here yet.\nCreate your first character and they will appear here.": "Пока никого.\nПридумайте первого персонажа — он появится здесь.",
+    "Character card": "Карточка персонажа",
+    "Choose a character color": "Выберите цвет персонажа",
+    "Unsaved changes": "Несохранённые изменения",
+    "Character card changes are not saved. Close the window without saving?": "Изменения в карточке персонажа не сохранены. Закрыть окно без сохранения?",
+    "Character card changes are not saved. Continue without them?": "Изменения в карточке персонажа не сохранены. Продолжить без них?",
+    "Stay": "Остаться",
+    "Saved": "Сохранено",
+    "Delete character?": "Удалить персонажа?",
+    "“{name}” will disappear from the list. Messages will remain in the conversation with the saved name and color of the author.": "«{name}» исчезнет из списка. Сообщения останутся в переписке с сохранённым именем и цветом автора.",
+    "Character deleted": "Персонаж удалён",
+    "Could not save data to disk. Check access to the data folder.": "Не удалось сохранить данные на диск. Проверьте доступ к папке с данными.",
+    "Could not save changes to disk.": "Не удалось сохранить изменения на диск.",
+    # Branch dialog
+    "No message selected for branching.": "Не выбрано сообщение для ответвления.",
+    "New branch — RenPad": "Новая ветка — RenPad",
+    "Branch settings — RenPad": "Настройка ветки — RenPad",
+    "NEW BRANCH": "НОВАЯ ВЕТКА",
+    "BRANCH SETTINGS": "НАСТРОЙКИ ВЕТКИ",
+    "Where will this branch lead?": "Куда поведёт эта ветка?",
+    "The branch will appear under the selected message. You can change its name and color at any time.": "Ответвление появится под выбранным сообщением. Название и цвет можно изменить в любой момент.",
+    "Configure the branch": "Настройте ветку",
+    "Rename the branch or choose another color. It applies to the button under the source message.": "Переименуйте ветку или выберите другой цвет. Он применяется к кнопке под исходным сообщением.",
+    "Branching from a message · {author}": "Ответвляем от сообщения · {author}",
+    "BRANCH NAME": "НАЗВАНИЕ ВЕТКИ",
+    "Branch name": "Название ветки",
+    "For example, “Path to the Lighthouse”": "Например, «Тропа к маяку»",
+    "BRANCH COLOR": "ЦВЕТ ВЕТКИ",
+    "Choose a custom branch color": "Выбрать произвольный цвет ветки",
+    "You can pick any shade": "Можно выбрать любой оттенок",
+    "Choose a branch color": "Выберите цвет ветки",
+    "The root branch cannot be deleted": "Основную ветку удалить нельзя",
+    "Could not save the branch to disk. Check access to the data folder.": "Не удалось сохранить ветку на диск. Проверьте доступ к папке с данными.",
+    # Main window toasts, menus and confirmations
+    "Create a character first": "Сначала создайте персонажа",
+    "Could not save the message to disk. Check access to the data folder.": "Не удалось сохранить сообщение на диск. Проверьте доступ к папке данных.",
+    "Message sent and saved": "Сообщение отправлено и сохранено",
+    "Could not save the edit to disk. Check access to the data folder.": "Не удалось сохранить изменение на диск. Проверьте доступ к папке данных.",
+    "Changes saved": "Изменения сохранены",
+    "Branch created and saved": "Ветка создана и сохранена",
+    "Branch saved": "Ветка сохранена",
+    "Configure branch…": "Настроить ветку…",
+    "The branch “{name}” and its nested branches ({count} in total) will be deleted together with messages: {messages}. This action cannot be undone.": "Ветка «{name}» и вложенные в неё ветки ({count} всего) будут удалены вместе с сообщениями: {messages}. Это действие нельзя отменить.",
+    "The branch “{name}” will be deleted together with messages: {messages}. This action cannot be undone.": "Ветка «{name}» будет удалена вместе с сообщениями: {messages}. Это действие нельзя отменить.",
+    "Could not delete the branch: data could not be written to disk.": "Не удалось удалить ветку: данные не записались на диск.",
+    "Deleted: {branches}, {messages}": "Удалено: {branches}, {messages}",
+    "Ren’Py script saved": "Сценарий Ren’Py сохранён",
+    "Close the Characters window before changing the language.": "Закройте окно «Персонажи», чтобы сменить язык.",
+    "Language changed, but the preference could not be saved.": "Язык изменён, но настройку не удалось сохранить.",
+    "Language changed to {language}.": "Язык изменён на {language}.",
+    # Ren'Py import window
+    "IMPORT INTO REN’PY": "ИМПОРТ В REN’PY",
+    "Text and branches — into .rpy": "Текст и ветки — в .rpy",
+    "Only characters, dialogue and choices are transferred. Backgrounds, images and sound are not added to the script.": "Будут перенесены только персонажи, реплики и выборы. Фоны, изображения и звук в сценарий не добавляются.",
+    "Add label start (for a new project)": "Добавить label start (для нового проекта)",
+    "PREVIEW .RPY": "ПРЕДПРОСМОТР .RPY",
+    "characters · text · branches": "персонажи · текст · ветки",
+    "Ren’Py script preview": "Предпросмотр сценария Ren’Py",
+    "The full text of the future .rpy. You can select and copy it.": "Полный текст будущего .rpy. Его можно выделить и скопировать.",
+    "Fix characters": "Исправить персонажей",
+    "Script saved": "Сценарий сохранён",
+    "Save .rpy…": "Сохранить .rpy…",
+    "Save again": "Сохранить ещё раз",
+    "Save Ren’Py script": "Сохранить сценарий Ren’Py",
+    "Ren’Py script (*.rpy)": "Сценарий Ren’Py (*.rpy)",
+    "Could not save .rpy: {error}": "Не удалось сохранить .rpy: {error}",
+    "# Export is not possible yet.": "# Экспорт пока невозможен.",
+    "# Fix the character roles:": "# Исправьте роли персонажей:",
+    "The script cannot be built yet. Fix the character roles — they are the define names in Ren’Py:": "Сценарий пока нельзя собрать. Исправьте роли персонажей — это имена define в Ren’Py:",
+    "…and {problems} more. The full list is in the preview above.": "…и ещё {problems}. Полный список — в предпросмотре выше.",
+    "You can put the file into the game/ folder of a new Ren’Py project and run it. Labels are prefixed with renpad_ so they do not clash with your script.": "Файл можно положить в папку game/ нового проекта Ren’Py и запустить. Метки получают префикс renpad_, чтобы не пересекаться с вашим сценарием.",
+    "label start is not added. To run the story from an existing project, use jump renpad_root or call renpad_root.": "label start не добавляется. Чтобы запустить историю из существующего проекта, вызовите jump renpad_root или call renpad_root.",
+    # Ren'Py generator
+    "The script cannot be built yet:": "Сценарий пока нельзя собрать:",
+    "“{name}”: role “{role}” is invalid. {reason}": "«{name}»: роль «{role}» не подходит. {reason}",
+    "The define name “{role}” is already used by characters “{first}” and “{name}”. Roles must be unique.": "Имя define «{role}» уже занято персонажами «{first}» и «{name}». Роли должны быть уникальными.",
+    "Author": "Автор",
+    "# Generated by RenPad.": "# Сгенерировано приложением RenPad.",
+    "# Only characters, text and branches: no backgrounds, images or audio.": "# Только персонажи, текст и ветки: без фонов, изображений и звука.",
+    "# Characters": "# Персонажи",
+    "# No active characters.": "# Активных персонажей нет.",
+    "# Story": "# История",
+    "# No messages in the story yet.": "# В истории пока нет сообщений.",
+    "# Branch: {title}": "# Ветка: {title}",
+    "# Branch": "# Ветка",
+    # Storage validation
+    "Color must be in #RRGGBB format.": "Цвет должен быть записан в формате #RRGGBB.",
+    "The “{field}” field must be text.": "Поле «{field}» должно быть текстом.",
+    "Fill in the “{field}” field.": "Заполните поле «{field}».",
+    "The “{field}” field must not be longer than {max_length} characters.": "Поле «{field}» не должно быть длиннее {max_length} символов.",
+    "Name": "Имя",
+    "The role or caption must be text.": "Поле «Роль или подпись» должно быть текстом.",
+    "Enter a role or caption — it will become the define name in Ren’Py. For example: iskra, guide_2.": "Укажите роль или подпись — она станет именем define в Ren’Py. Например: iskra, guide_2.",
+    "The role or caption must not be longer than {max_length} characters.": "Роль или подпись не должна быть длиннее {max_length} символов.",
+    "The role or caption is a define name in Ren’Py: use only Latin letters, digits and “_”, starting with a letter or “_”. Cyrillic characters and spaces are not allowed. For example: iskra, guide_2.": "Роль или подпись — это имя define в Ren’Py: только латинские буквы, цифры и «_», начиная с буквы или «_». Кириллица и пробелы не подходят. Например: iskra, guide_2.",
+    "The name “{name}” is reserved by Python or Ren’Py. Choose another role name.": "Имя «{name}» занято служебным словом Python или Ren’Py. Выберите другое имя для роли.",
+    "Character not found. They may have been deleted.": "Персонаж не найден. Возможно, он уже удалён.",
+    "Branch not found.": "Ветка не найдена.",
+    "Message not found.": "Сообщение не найдено.",
+    "The source message was not found in the parent branch.": "Исходное сообщение не найдено в родительской ветке.",
+    "A cycle was found in the branch tree.": "Обнаружен цикл в дереве веток.",
+    "Branch {number}": "Ветка {number}",
+    "Choose one of the suggested glyphs.": "Выберите один из предложенных значков.",
+    "A character named “{name}” already exists.": "Персонаж с именем «{name}» уже существует.",
+    "A branch named “{name}” already exists.": "Ветка с названием «{name}» уже существует.",
+    "The root branch cannot be deleted — it can only be renamed.": "Основную ветку удалить нельзя — её можно только переименовать.",
+    "Message text must be a string.": "Текст сообщения должен быть строкой.",
+    "A message cannot be empty.": "Сообщение не может быть пустым.",
+    "The define name “{role}” is already used by character “{name}”. All character roles must be unique.": "Имя define «{role}» уже используется персонажем «{name}». Роли всех персонажей должны быть уникальными.",
+    # Dates
+    "today, {time}": "сегодня, {time}",
+    "{day} {month}, {time}": "{day} {month}, {time}",
+    "{day} {month} {year}, {time}": "{day} {month} {year}, {time}",
+    # Glyph and palette names
+    "Spark": "Искра",
+    "Leaf": "Лист",
+    "Feather": "Перо",
+    "Star": "Звезда",
+    "Moon": "Луна",
+    "Coral": "Коралл",
+    "Sea": "Море",
+    "Sage": "Шалфей",
+    "Lavender": "Лаванда",
+    "Amber": "Янтарь",
+    "Rose": "Роза",
+    "Sky": "Небо",
+    "Graphite": "Графит",
+    "Terracotta": "Терракота",
+    "Olive": "Олива",
+    "Indigo": "Индиго",
+    "Cherry": "Вишня",
+    "Pine": "Хвоя",
+    "Cocoa": "Какао",
+}

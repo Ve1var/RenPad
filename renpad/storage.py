@@ -17,6 +17,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
+from .i18n import get_language, tr
+
 
 SCHEMA_VERSION = 1
 ROOT_BRANCH_ID = "root"
@@ -26,11 +28,11 @@ MAX_BRANCH_NAME_LENGTH = 48
 
 GLYPHS = ("spark", "leaf", "feather", "star", "moon")
 GLYPH_LABELS = {
-    "spark": "Искра",
-    "leaf": "Лист",
-    "feather": "Перо",
-    "star": "Звезда",
-    "moon": "Луна",
+    "spark": "Spark",
+    "leaf": "Leaf",
+    "feather": "Feather",
+    "star": "Star",
+    "moon": "Moon",
 }
 
 _HEX_COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
@@ -107,22 +109,27 @@ def utc_now() -> str:
 
 def normalize_color(value: str) -> str:
     if not isinstance(value, str):
-        raise ValidationError("Цвет должен быть записан в формате #RRGGBB.")
+        raise ValidationError(tr("Color must be in #RRGGBB format."))
     value = value.strip()
     if not _HEX_COLOR.match(value):
-        raise ValidationError("Цвет должен быть записан в формате #RRGGBB.")
+        raise ValidationError(tr("Color must be in #RRGGBB format."))
     return value.upper()
 
 
 def _clean_single_line(value: str, field_name: str, max_length: int) -> str:
+    field = tr(field_name)
     if not isinstance(value, str):
-        raise ValidationError(f"Поле «{field_name}» должно быть текстом.")
+        raise ValidationError(tr("The “{field}” field must be text.", field=field))
     cleaned = " ".join(value.split())
     if not cleaned:
-        raise ValidationError(f"Заполните поле «{field_name}».")
+        raise ValidationError(tr("Fill in the “{field}” field.", field=field))
     if len(cleaned) > max_length:
         raise ValidationError(
-            f"Поле «{field_name}» не должно быть длиннее {max_length} символов."
+            tr(
+                "The “{field}” field must not be longer than {max_length} characters.",
+                field=field,
+                max_length=max_length,
+            )
         )
     return cleaned
 
@@ -135,27 +142,37 @@ def validate_define_name(value: str) -> str:
     занимает служебное имя Ren'Py.
     """
     if not isinstance(value, str):
-        raise ValidationError("Поле «Роль или подпись» должно быть текстом.")
+        raise ValidationError(tr("The role or caption must be text."))
     cleaned = value.strip()
     if not cleaned:
         raise ValidationError(
-            "Укажите роль или подпись — она станет именем define в Ren’Py. "
-            "Например: iskra, guide_2."
+            tr(
+                "Enter a role or caption — it will become the define name in Ren’Py. "
+                "For example: iskra, guide_2."
+            )
         )
     if len(cleaned) > MAX_ROLE_LENGTH:
         raise ValidationError(
-            f"Роль или подпись не должна быть длиннее {MAX_ROLE_LENGTH} символов."
+            tr(
+                "The role or caption must not be longer than {max_length} characters.",
+                max_length=MAX_ROLE_LENGTH,
+            )
         )
     if not cleaned.isascii() or not DEFINE_NAME_PATTERN.fullmatch(cleaned):
         raise ValidationError(
-            "Роль или подпись — это имя define в Ren’Py: только латинские буквы, "
-            "цифры и «_», начиная с буквы или «_». Кириллица и пробелы не подходят. "
-            "Например: iskra, guide_2."
+            tr(
+                "The role or caption is a define name in Ren’Py: use only Latin letters, "
+                "digits and “_”, starting with a letter or “_”. Cyrillic characters and "
+                "spaces are not allowed. For example: iskra, guide_2."
+            )
         )
     if keyword.iskeyword(cleaned) or cleaned in RENPY_RESERVED_NAMES:
         raise ValidationError(
-            f"Имя «{cleaned}» занято служебным словом Python или Ren’Py. "
-            "Выберите другое имя для роли."
+            tr(
+                "The name “{name}” is reserved by Python or Ren’Py. "
+                "Choose another role name.",
+                name=cleaned,
+            )
         )
     return cleaned
 
@@ -382,7 +399,7 @@ class Store:
         self.branches = [
             Branch(
                 id=ROOT_BRANCH_ID,
-                name="Основная ветка",
+                name=tr("Main branch"),
                 color="#2F5D50",
                 parent_branch_id=None,
                 anchor_message_id=None,
@@ -393,10 +410,16 @@ class Store:
         self.characters = []
         self.updated_at = now
         if seed:
-            defaults = [
-                ("Искра", "iskra", "#CC6447", "spark"),
-                ("Маяк", "mayak", "#3F7C85", "moon"),
-            ]
+            if get_language() == "ru":
+                defaults = [
+                    ("Искра", "iskra", "#CC6447", "spark"),
+                    ("Маяк", "mayak", "#3F7C85", "moon"),
+                ]
+            else:
+                defaults = [
+                    ("Spark", "spark", "#CC6447", "spark"),
+                    ("Beacon", "beacon", "#3F7C85", "moon"),
+                ]
             for name, role, color, glyph in defaults:
                 self.characters.append(
                     Character(
@@ -547,7 +570,7 @@ class Store:
         for character in self.characters:
             if character.id == character_id:
                 return character
-        raise ValidationError("Персонаж не найден. Возможно, он уже удалён.")
+        raise ValidationError(tr("Character not found. They may have been deleted."))
 
     def find_character(self, character_id: Optional[str]) -> Optional[Character]:
         for character in self.characters:
@@ -559,13 +582,13 @@ class Store:
         for branch in self.branches:
             if branch.id == branch_id:
                 return branch
-        raise ValidationError("Ветка не найдена.")
+        raise ValidationError(tr("Branch not found."))
 
     def get_message(self, message_id: str) -> Message:
         for message in self.messages:
             if message.id == message_id:
                 return message
-        raise ValidationError("Сообщение не найдено.")
+        raise ValidationError(tr("Message not found."))
 
     def branch_path(self, branch_id: str) -> list[Branch]:
         branch = self.get_branch(branch_id)
@@ -574,7 +597,7 @@ class Store:
         cursor: Optional[Branch] = branch
         while cursor is not None:
             if cursor.id in seen:
-                raise ValidationError("Обнаружен цикл в дереве веток.")
+                raise ValidationError(tr("A cycle was found in the branch tree."))
             seen.add(cursor.id)
             path.append(cursor)
             cursor = self.get_branch(cursor.parent_branch_id) if cursor.parent_branch_id else None
@@ -605,7 +628,7 @@ class Store:
         for index, message in enumerate(messages):
             if message.id == stop_at_message_id:
                 return messages[: index + 1]
-        raise ValidationError("Исходное сообщение не найдено в родительской ветке.")
+        raise ValidationError(tr("The source message was not found in the parent branch."))
 
     def visible_chain(self, branch_id: str) -> tuple[list[Message], dict[str, str]]:
         """Сообщения, видимые при открытой ветке, и карта активных кнопок.
@@ -633,26 +656,32 @@ class Store:
     def suggest_branch_name(self) -> str:
         used = {branch.name.casefold() for branch in self.branches}
         number = 1
-        while f"ветка {number}" in used:
+        while tr("Branch {number}", number=number).casefold() in used:
             number += 1
-        return f"Ветка {number}"
+        return tr("Branch {number}", number=number)
 
     # ------------------------------------------------------------------ персонажи
     def create_character(
         self, name: str, role: str, color: str, glyph: str = "spark"
     ) -> Character:
-        name = _clean_single_line(name, "Имя", MAX_NAME_LENGTH)
+        name = _clean_single_line(name, "Name", MAX_NAME_LENGTH)
         role_clean = validate_define_name(role)
         color = normalize_color(color)
         if glyph not in GLYPHS:
-            raise ValidationError("Выберите один из предложенных значков.")
+            raise ValidationError(tr("Choose one of the suggested glyphs."))
         if any(c.name.casefold() == name.casefold() for c in self.characters):
-            raise ValidationError(f"Персонаж с именем «{name}» уже существует.")
+            raise ValidationError(
+                tr("A character named “{name}” already exists.", name=name)
+            )
         for existing in self.characters:
             if existing.role.casefold() == role_clean.casefold():
                 raise ValidationError(
-                    f"Имя define «{role_clean}» уже используется персонажем "
-                    f"«{existing.name}». Роли всех персонажей должны быть уникальными."
+                    tr(
+                        "The define name “{role}” is already used by character “{name}”. "
+                        "All character roles must be unique.",
+                        role=role_clean,
+                        name=existing.name,
+                    )
                 )
         now = utc_now()
         character = Character(
@@ -672,24 +701,30 @@ class Store:
         self, character_id: str, name: str, role: str, color: str, glyph: str
     ) -> Character:
         character = self.get_character(character_id)
-        name = _clean_single_line(name, "Имя", MAX_NAME_LENGTH)
+        name = _clean_single_line(name, "Name", MAX_NAME_LENGTH)
         role_clean = validate_define_name(role)
         color = normalize_color(color)
         if glyph not in GLYPHS:
-            raise ValidationError("Выберите один из предложенных значков.")
+            raise ValidationError(tr("Choose one of the suggested glyphs."))
         if any(
             c.id != character.id and c.name.casefold() == name.casefold()
             for c in self.characters
         ):
-            raise ValidationError(f"Персонаж с именем «{name}» уже существует.")
+            raise ValidationError(
+                tr("A character named “{name}” already exists.", name=name)
+            )
         for existing in self.characters:
             if (
                 existing.id != character.id
                 and existing.role.casefold() == role_clean.casefold()
             ):
                 raise ValidationError(
-                    f"Имя define «{role_clean}» уже используется персонажем "
-                    f"«{existing.name}». Роли всех персонажей должны быть уникальными."
+                    tr(
+                        "The define name “{role}” is already used by character “{name}”. "
+                        "All character roles must be unique.",
+                        role=role_clean,
+                        name=existing.name,
+                    )
                 )
         character.name = name
         character.role = role_clean
@@ -714,10 +749,12 @@ class Store:
     # ------------------------------------------------------------------ ветки
     def create_branch(self, anchor_message_id: str, name: str, color: str) -> Branch:
         anchor = self.get_message(anchor_message_id)
-        name = _clean_single_line(name, "Название ветки", MAX_BRANCH_NAME_LENGTH)
+        name = _clean_single_line(name, "Branch name", MAX_BRANCH_NAME_LENGTH)
         color = normalize_color(color)
         if any(b.name.casefold() == name.casefold() for b in self.branches):
-            raise ValidationError(f"Ветка с названием «{name}» уже существует.")
+            raise ValidationError(
+                tr("A branch named “{name}” already exists.", name=name)
+            )
         branch = Branch(
             id=_new_id("br"),
             name=name,
@@ -740,12 +777,14 @@ class Store:
         new_name = branch.name
         new_color = branch.color
         if name is not None:
-            new_name = _clean_single_line(name, "Название ветки", MAX_BRANCH_NAME_LENGTH)
+            new_name = _clean_single_line(name, "Branch name", MAX_BRANCH_NAME_LENGTH)
             if any(
                 b.id != branch.id and b.name.casefold() == new_name.casefold()
                 for b in self.branches
             ):
-                raise ValidationError(f"Ветка с названием «{new_name}» уже существует.")
+                raise ValidationError(
+                    tr("A branch named “{name}” already exists.", name=new_name)
+                )
         if color is not None:
             new_color = normalize_color(color)
         if new_name == branch.name and new_color == branch.color:
@@ -774,7 +813,9 @@ class Store:
 
     def delete_branch(self, branch_id: str) -> tuple[int, int]:
         if branch_id == ROOT_BRANCH_ID:
-            raise ValidationError("Основную ветку удалить нельзя — её можно только переименовать.")
+            raise ValidationError(
+                tr("The root branch cannot be deleted — it can only be renamed.")
+            )
         self.get_branch(branch_id)
         ids = self._branch_subtree_ids(branch_id)
         removed_branches = len(ids)
@@ -789,10 +830,10 @@ class Store:
         branch = self.get_branch(branch_id)
         character = self.get_character(author_id)
         if not isinstance(text, str):
-            raise ValidationError("Текст сообщения должен быть строкой.")
+            raise ValidationError(tr("Message text must be a string."))
         cleaned = text.strip()
         if not cleaned:
-            raise ValidationError("Сообщение не может быть пустым.")
+            raise ValidationError(tr("A message cannot be empty."))
         existing = self.branch_messages(branch.id)
         parent_id: Optional[str]
         if existing:
@@ -816,10 +857,10 @@ class Store:
     def edit_message(self, message_id: str, text: str) -> Message:
         message = self.get_message(message_id)
         if not isinstance(text, str):
-            raise ValidationError("Текст сообщения должен быть строкой.")
+            raise ValidationError(tr("Message text must be a string."))
         cleaned = text.strip()
         if not cleaned:
-            raise ValidationError("Сообщение не может быть пустым.")
+            raise ValidationError(tr("A message cannot be empty."))
         if cleaned == message.text:
             return message
         message.text = cleaned

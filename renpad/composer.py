@@ -20,6 +20,7 @@ from PyQt5.QtWidgets import (
 
 from . import theme
 from .icons import svg_icon
+from .i18n import tr
 from .widgets import CharacterCombo, ColorDot, ElidedLabel
 
 
@@ -78,17 +79,17 @@ class ComposerPanel(QFrame):
 
         top = QHBoxLayout()
         top.setSpacing(8)
-        caption = QLabel("ОТ ИМЕНИ")
+        caption = QLabel(tr("FROM"))
         caption.setObjectName("composerCaption")
         caption.setFont(theme.make_font(10, QFont.Bold, letter_spacing=1.0))
         top.addWidget(caption, 0, Qt.AlignVCenter)
 
         self.combo = CharacterCombo(self.card)
-        self.combo.setToolTip("Выберите, от имени какого персонажа отправить сообщение")
+        self.combo.setToolTip(tr("Choose which character sends the message"))
         self.combo.currentIndexChanged.connect(self._on_author_changed)
         top.addWidget(self.combo, 0, Qt.AlignVCenter)
 
-        self.empty_author_button = QPushButton("Создать персонажа", self.card)
+        self.empty_author_button = QPushButton(tr("Create character"), self.card)
         self.empty_author_button.setObjectName("emptyAuthorButton")
         self.empty_author_button.setIcon(svg_icon("plus", theme.PINE, 13))
         self.empty_author_button.setIconSize(QSize(13, 13))
@@ -108,7 +109,7 @@ class ComposerPanel(QFrame):
         context_layout.setSpacing(7)
         self.context_dot = ColorDot(theme.PINE, 8, parent=self.context_frame)
         self.context_label = ElidedLabel(
-            "Основная ветка",
+            tr("Main branch"),
             color=theme.INK_SOFT,
             font=theme.make_font(12, QFont.DemiBold),
             parent=self.context_frame,
@@ -128,7 +129,7 @@ class ComposerPanel(QFrame):
         self.input.setObjectName("messageInput")
         self.input.setAcceptRichText(False)
         self.input.setTabChangesFocus(True)
-        self.input.setPlaceholderText("Напишите сообщение…")
+        self.input.setPlaceholderText(tr("Write a message…"))
         self.input.setFont(theme.make_font(15))
         self.input.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.input.setFixedHeight(self.MIN_INPUT_HEIGHT)
@@ -136,13 +137,13 @@ class ComposerPanel(QFrame):
             self._adjust_input_height
         )
         input_column.addWidget(self.input)
-        self.hint = QLabel("Enter — отправить  ·  Shift+Enter — новая строка")
+        self.hint = QLabel(tr("Enter — send  ·  Shift+Enter — new line"))
         self.hint.setObjectName("composerHint")
         self.hint.setFont(theme.make_font(11))
         input_column.addWidget(self.hint)
         bottom.addLayout(input_column, 1)
 
-        self.send_button = QPushButton("Отправить", self.card)
+        self.send_button = QPushButton(tr("Send"), self.card)
         self.send_button.setObjectName("sendButton")
         self.send_button.setIcon(svg_icon("send", "#FFFDF8", 18))
         self.send_button.setIconSize(QSize(18, 18))
@@ -150,7 +151,9 @@ class ComposerPanel(QFrame):
         self.send_button.setMinimumHeight(48)
         self.send_button.setMinimumWidth(138)
         self.send_button.setFocusPolicy(Qt.TabFocus)
-        self.send_button.setToolTip("Отправить сообщение и сразу сохранить его (Enter)")
+        self.send_button.setToolTip(
+            tr("Send the message and save it immediately (Enter)")
+        )
         self.send_button.clicked.connect(self.sendRequested.emit)
         bottom.addWidget(self.send_button, 0, Qt.AlignBottom)
         card_layout.addLayout(bottom)
@@ -191,9 +194,13 @@ class ComposerPanel(QFrame):
         self.send_button.setEnabled(has_characters)
         self.context_frame.setVisible(has_characters)
         if not has_characters:
-            self.send_button.setToolTip("Сначала создайте персонажа — от его имени вы будете писать")
+            self.send_button.setToolTip(
+                tr("Create a character first — you will write on their behalf")
+            )
         else:
-            self.send_button.setToolTip("Отправить сообщение и сразу сохранить его (Enter)")
+            self.send_button.setToolTip(
+                tr("Send the message and save it immediately (Enter)")
+            )
 
         background = theme.tint(branch.color, 0.90)
         border = theme.mix(branch.color, theme.SURFACE, 0.55)
@@ -207,9 +214,9 @@ class ComposerPanel(QFrame):
             """
         )
         self.context_dot.set_color(branch.color)
-        self.context_label.setText(f"Ветка «{branch.name}»")
+        self.context_label.setText(tr("Branch “{name}”", name=branch.name))
         self.context_frame.setToolTip(
-            f"Новое сообщение будет добавлено в ветку «{branch.name}»"
+            tr("The new message will be added to the “{name}” branch", name=branch.name)
         )
         QTimer.singleShot(0, self._update_context_width)
         return selected_id

@@ -21,6 +21,7 @@ from PyQt5.QtWidgets import (
 
 from . import theme
 from .icons import draw_icon, svg_icon
+from .i18n import tr
 from .storage import (
     GLYPHS,
     GLYPH_LABELS,
@@ -36,6 +37,8 @@ from .widgets import (
     draw_avatar,
     enable_height_for_width,
 )
+
+_DEFAULT = object()
 
 
 # --------------------------------------------------------------------------- небольшие компоненты
@@ -87,12 +90,15 @@ class ChoiceDialog(QDialog):
         title: str,
         text: str,
         *,
-        confirm_text: str = "Продолжить",
-        cancel_text: Optional[str] = "Отмена",
+        confirm_text: Optional[str] = None,
+        cancel_text: object = _DEFAULT,
         icon_name: str = "warning",
         danger: bool = False,
     ):
         super().__init__(parent)
+        confirm_text = confirm_text or tr("Continue")
+        if cancel_text is _DEFAULT:
+            cancel_text = tr("Cancel")
         self.setWindowTitle(title)
         self.setModal(True)
         self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
@@ -175,7 +181,7 @@ class SwatchButton(QPushButton):
         self.setFocusPolicy(Qt.TabFocus)
         if tooltip:
             self.setToolTip(tooltip)
-        self.setAccessibleName(tooltip or (color or "Свой цвет"))
+        self.setAccessibleName(tooltip or (color or tr("Custom color")))
 
     def set_color(self, color: Optional[str]) -> None:
         self.color = color
@@ -259,9 +265,11 @@ class GlyphButton(QPushButton):
         self.setFixedSize(48, 46)
         self.setCursor(Qt.PointingHandCursor)
         self.setFocusPolicy(Qt.TabFocus)
-        label = GLYPH_LABELS.get(glyph, glyph)
-        self.setToolTip(f"Значок «{label}»")
-        self.setAccessibleName(f"Значок {label}" + (", выбран" if selected else ""))
+        label = tr(GLYPH_LABELS.get(glyph, glyph))
+        self.setToolTip(tr("Glyph “{label}”", label=label))
+        self.setAccessibleName(
+            tr("Glyph {label}", label=label) + (tr(", selected") if selected else "")
+        )
 
     def set_color(self, color: str) -> None:
         self.color = color
@@ -404,7 +412,7 @@ class CharacterDialog(QDialog):
         self._rows: dict[str, CharacterRow] = {}
 
         self.setObjectName("characterDialog")
-        self.setWindowTitle("Персонажи — RenPad")
+        self.setWindowTitle(tr("Characters — RenPad"))
         self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
         self.setModal(False)
         self.setAttribute(Qt.WA_DeleteOnClose, False)
@@ -431,25 +439,27 @@ class CharacterDialog(QDialog):
         layout = QVBoxLayout(pane)
         layout.setContentsMargins(22, 24, 19, 18)
         layout.setSpacing(0)
-        caption = QLabel("ПЕРСОНАЖИ")
+        caption = QLabel(tr("CHARACTERS"))
         caption.setObjectName("sectionCaption")
         caption.setFont(theme.make_font(10, QFont.Bold, letter_spacing=1.1))
         layout.addWidget(caption)
         layout.addSpacing(5)
-        heading = QLabel("Кто говорит?")
+        heading = QLabel(tr("Who is speaking?"))
         heading.setFont(theme.make_font(29, QFont.Bold, serif=True))
         heading.setStyleSheet(f"color: {theme.INK}; background: transparent;")
         layout.addWidget(heading)
         layout.addSpacing(3)
         subtitle = QLabel(
-            "Создавайте голоса вашей истории — у каждого будет имя, роль для Ren’Py и цвет."
+            tr(
+                "Create voices for your story — each one gets a name, a Ren’Py role and a color."
+            )
         )
         subtitle.setFont(theme.make_font(12))
         subtitle.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
         subtitle.setWordWrap(True)
         layout.addWidget(subtitle)
         layout.addSpacing(16)
-        self.new_button = QPushButton("Новый персонаж")
+        self.new_button = QPushButton(tr("New character"))
         self.new_button.setObjectName("newCharacterButton")
         self.new_button.setIcon(svg_icon("plus", "#FFFDF8", 16))
         self.new_button.setIconSize(QSize(16, 16))
@@ -480,7 +490,12 @@ class CharacterDialog(QDialog):
         self.list_scroll.setWidget(self.list_container)
         layout.addWidget(self.list_scroll, 1)
         layout.addSpacing(10)
-        footer_hint = QLabel("Сообщения сохраняют имя и цвет автора, даже если карточку изменить или удалить.")
+        footer_hint = QLabel(
+            tr(
+                "Messages keep the name and color of the author even if the card is "
+                "edited or deleted."
+            )
+        )
         footer_hint.setObjectName("fieldHint")
         footer_hint.setFont(theme.make_font(11))
         footer_hint.setWordWrap(True)
@@ -500,14 +515,14 @@ class CharacterDialog(QDialog):
         header.addWidget(self.big_avatar, 0, Qt.AlignTop)
         heading_column = QVBoxLayout()
         heading_column.setSpacing(0)
-        caption = QLabel("КАРТОЧКА ПЕРСОНАЖА")
+        caption = QLabel(tr("CHARACTER CARD"))
         caption.setObjectName("sectionCaption")
         caption.setFont(theme.make_font(10, QFont.Bold, letter_spacing=1.1))
-        self.form_title = QLabel("Новый персонаж")
+        self.form_title = QLabel(tr("New character"))
         self.form_title.setObjectName("characterCardTitle")
         self.form_title.setFont(theme.make_font(22, QFont.Bold))
         self.form_subtitle = QLabel(
-            "Имя, роль для Ren’Py, цвет и значок появятся в карточке и сообщениях."
+            tr("The name, Ren’Py role, color and glyph appear on the card and in messages.")
         )
         self.form_subtitle.setObjectName("characterCardSubtitle")
         self.form_subtitle.setFont(theme.make_font(12))
@@ -519,30 +534,32 @@ class CharacterDialog(QDialog):
         layout.addLayout(header)
         layout.addSpacing(15)
 
-        layout.addWidget(self._field_label("ИМЯ"))
+        layout.addWidget(self._field_label(tr("NAME")))
         layout.addSpacing(4)
         self.name_input = QLineEdit()
         self.name_input.setObjectName("dialogInput")
         self.name_input.setMaxLength(32)
-        self.name_input.setPlaceholderText("Например, Ася")
+        self.name_input.setPlaceholderText(tr("For example, Asya"))
         self.name_input.setMinimumHeight(42)
-        self.name_input.setAccessibleName("Имя персонажа")
+        self.name_input.setAccessibleName(tr("Character name"))
         layout.addWidget(self.name_input)
         layout.addSpacing(10)
 
-        layout.addWidget(self._field_label("РОЛЬ ИЛИ ПОДПИСЬ · ИМЯ В REN’PY"))
+        layout.addWidget(self._field_label(tr("ROLE OR CAPTION · REN’PY DEFINE NAME")))
         layout.addSpacing(4)
         self.role_input = QLineEdit()
         self.role_input.setObjectName("dialogInput")
         self.role_input.setMaxLength(48)
-        self.role_input.setPlaceholderText("iskra, guide, wind…")
+        self.role_input.setPlaceholderText(tr("iskra, guide, wind…"))
         self.role_input.setMinimumHeight(42)
-        self.role_input.setAccessibleName("Роль или подпись — имя define в Ren’Py")
+        self.role_input.setAccessibleName(tr("Role or caption — define name in Ren’Py"))
         layout.addWidget(self.role_input)
         layout.addSpacing(3)
         role_hint = QLabel(
-            "Только латиница, цифры и «_»; начинается с буквы или «_». "
-            "Например: iskra. Имя должно быть уникальным среди всех персонажей."
+            tr(
+                "Latin letters, digits and “_” only; starts with a letter or “_”. "
+                "For example: iskra. The name must be unique among all characters."
+            )
         )
         role_hint.setObjectName("fieldHint")
         role_hint.setFont(theme.make_font(11))
@@ -552,7 +569,7 @@ class CharacterDialog(QDialog):
 
         color_header = QHBoxLayout()
         color_header.setContentsMargins(0, 0, 0, 0)
-        color_header.addWidget(self._field_label("ЦВЕТ"))
+        color_header.addWidget(self._field_label(tr("COLOR")))
         color_header.addStretch(1)
         self.color_hex_label = QLabel("")
         self.color_hex_label.setObjectName("colorHexLabel")
@@ -564,14 +581,14 @@ class CharacterDialog(QDialog):
         color_container.setAttribute(Qt.WA_TranslucentBackground, True)
         self.color_layout = FlowLayout(color_container, h_spacing=6, v_spacing=4)
         for title, color in theme.CHARACTER_PALETTE:
-            swatch = SwatchButton(color, tooltip=title, parent=color_container)
+            swatch = SwatchButton(color, tooltip=tr(title), parent=color_container)
             swatch.clicked.connect(lambda checked=False, value=color: self._set_color(value))
             self.color_layout.addWidget(swatch)
             self._swatches.append(swatch)
         self.custom_swatch = SwatchButton(
             None,
             custom=True,
-            tooltip="Выбрать свой цвет…",
+            tooltip=tr("Choose a custom color…"),
             parent=color_container,
         )
         self.custom_swatch.clicked.connect(self._pick_custom_color)
@@ -581,7 +598,7 @@ class CharacterDialog(QDialog):
         layout.addWidget(color_container)
         layout.addSpacing(7)
 
-        layout.addWidget(self._field_label("ЗНАЧОК"))
+        layout.addWidget(self._field_label(tr("GLYPH")))
         layout.addSpacing(5)
         glyph_row = QHBoxLayout()
         glyph_row.setSpacing(8)
@@ -594,7 +611,7 @@ class CharacterDialog(QDialog):
         layout.addLayout(glyph_row)
         layout.addSpacing(11)
 
-        preview_caption = self._field_label("ТАК ПЕРСОНАЖ ПОЯВИТСЯ В ПЕРЕПИСКЕ")
+        preview_caption = self._field_label(tr("HOW THE CHARACTER WILL APPEAR IN THE CONVERSATION"))
         layout.addWidget(preview_caption)
         layout.addSpacing(5)
         preview = QFrame()
@@ -607,14 +624,14 @@ class CharacterDialog(QDialog):
         sample_column = QVBoxLayout()
         sample_column.setSpacing(0)
         self.preview_name = ElidedLabel(
-            "Имя персонажа",
+            tr("Character name"),
             color=theme.INK,
             font=theme.make_font(13, QFont.DemiBold),
             parent=preview,
             tooltip=False,
         )
         self.preview_role = ElidedLabel(
-            "Роль для Ren’Py",
+            tr("Ren’Py role"),
             color=theme.MUTED,
             font=theme.make_font(11),
             parent=preview,
@@ -622,7 +639,7 @@ class CharacterDialog(QDialog):
         )
         sample_column.addWidget(self.preview_name)
         sample_column.addWidget(self.preview_role)
-        self.preview_text = QLabel("«Привет! Я начинаю эту историю».")
+        self.preview_text = QLabel(tr("“Hi! I’m starting this story.”"))
         self.preview_text.setObjectName("previewText")
         self.preview_text.setFont(theme.make_font(12))
         self.preview_text.setWordWrap(True)
@@ -647,7 +664,7 @@ class CharacterDialog(QDialog):
 
         footer = QHBoxLayout()
         footer.setSpacing(8)
-        self.delete_button = QPushButton("Удалить")
+        self.delete_button = QPushButton(tr("Delete"))
         self.delete_button.setObjectName("dangerOutlineButton")
         self.delete_button.setIcon(svg_icon("trash", theme.DANGER, 14))
         self.delete_button.setIconSize(QSize(14, 14))
@@ -656,14 +673,14 @@ class CharacterDialog(QDialog):
         self.delete_button.clicked.connect(self._delete_clicked)
         footer.addWidget(self.delete_button)
         footer.addStretch(1)
-        self.cancel_button = QPushButton("Отмена")
+        self.cancel_button = QPushButton(tr("Cancel"))
         self.cancel_button.setObjectName("secondaryButton")
         self.cancel_button.setCursor(Qt.PointingHandCursor)
         self.cancel_button.setMinimumHeight(40)
         self.cancel_button.setAutoDefault(False)
         self.cancel_button.clicked.connect(self._cancel_clicked)
         footer.addWidget(self.cancel_button)
-        self.save_button = QPushButton("Создать персонажа")
+        self.save_button = QPushButton(tr("Create character"))
         self.save_button.setObjectName("primaryButton")
         self.save_button.setIcon(svg_icon("plus", "#FFFDF8", 16))
         self.save_button.setIconSize(QSize(16, 16))
@@ -693,7 +710,9 @@ class CharacterDialog(QDialog):
                 widget.deleteLater()
         self._rows.clear()
         if not self.store.characters:
-            empty = QLabel("Пока никого.\nПридумайте первого персонажа — он появится здесь.")
+            empty = QLabel(
+                tr("Nobody here yet.\nCreate your first character and they will appear here.")
+            )
             empty.setObjectName("listEmptyLabel")
             empty.setFont(theme.make_font(12))
             empty.setAlignment(Qt.AlignCenter)
@@ -742,12 +761,12 @@ class CharacterDialog(QDialog):
         self._dirty = False
         self.error_label.hide()
         self._clear_status()
-        self.form_title.setText("Карточка персонажа")
+        self.form_title.setText(tr("Character card"))
         self.form_subtitle.setText(
-            "Имя, роль для Ren’Py, цвет и значок появятся в карточке и сообщениях."
+            tr("The name, Ren’Py role, color and glyph appear on the card and in messages.")
         )
         self.delete_button.setVisible(True)
-        self.save_button.setText("Сохранить изменения")
+        self.save_button.setText(tr("Save changes"))
         self.save_button.setIcon(svg_icon("check", "#FFFDF8", 16))
         self.save_button.setIconSize(QSize(16, 16))
         self._update_color_ui()
@@ -772,12 +791,12 @@ class CharacterDialog(QDialog):
         self._dirty = False
         self.error_label.hide()
         self._clear_status()
-        self.form_title.setText("Новый персонаж")
+        self.form_title.setText(tr("New character"))
         self.form_subtitle.setText(
-            "Имя, роль для Ren’Py, цвет и значок появятся в карточке и сообщениях."
+            tr("The name, Ren’Py role, color and glyph appear on the card and in messages.")
         )
         self.delete_button.hide()
-        self.save_button.setText("Создать персонажа")
+        self.save_button.setText(tr("Create character"))
         self.save_button.setIcon(svg_icon("plus", "#FFFDF8", 16))
         self.save_button.setIconSize(QSize(16, 16))
         self._update_color_ui()
@@ -820,8 +839,8 @@ class CharacterDialog(QDialog):
         self.big_avatar.set_character(self._selected_color, self._selected_glyph)
 
     def _update_preview(self) -> None:
-        name = self.name_input.text().strip() or "Имя персонажа"
-        role = self.role_input.text().strip() or "Роль для Ren’Py"
+        name = self.name_input.text().strip() or tr("Character name")
+        role = self.role_input.text().strip() or tr("Ren’Py role")
         self.preview_name.setText(name)
         self.preview_role.setText(role)
         self.sample_avatar.set_character(self._selected_color, self._selected_glyph)
@@ -834,7 +853,7 @@ class CharacterDialog(QDialog):
 
     def _pick_custom_color(self) -> None:
         chosen = QColorDialog.getColor(
-            QColor(self._selected_color), self, "Выберите цвет персонажа"
+            QColor(self._selected_color), self, tr("Choose a character color")
         )
         if chosen.isValid():
             self._set_color(chosen.name(QColor.HexRgb).upper())
@@ -845,7 +864,7 @@ class CharacterDialog(QDialog):
         self._dirty = True
         if self.error_label.isVisible():
             self.error_label.hide()
-        self._set_status("Есть несохранённые изменения", "dirty")
+        self._set_status(tr("Unsaved changes"), "dirty")
 
     def _set_status(self, text: str, kind: str) -> None:
         colors = {"dirty": "#9B6B24", "saved": theme.SUCCESS, "muted": "#7B8880"}
@@ -865,16 +884,16 @@ class CharacterDialog(QDialog):
         if not self._dirty:
             return True
         text = (
-            "Изменения в карточке персонажа не сохранены. Закрыть окно без сохранения?"
+            tr("Character card changes are not saved. Close the window without saving?")
             if closing
-            else "Изменения в карточке персонажа не сохранены. Продолжить без них?"
+            else tr("Character card changes are not saved. Continue without them?")
         )
         confirmed = ChoiceDialog.ask(
             self,
-            "Несохранённые изменения",
+            tr("Unsaved changes"),
             text,
-            confirm_text="Закрыть" if closing else "Продолжить",
-            cancel_text="Остаться",
+            confirm_text=tr("Close") if closing else tr("Continue"),
+            cancel_text=tr("Stay"),
             icon_name="warning",
         )
         if confirmed:
@@ -936,7 +955,7 @@ class CharacterDialog(QDialog):
             return
         except OSError:
             self.error_label.setText(
-                "Не удалось сохранить данные на диск. Проверьте доступ к папке с данными."
+                tr("Could not save data to disk. Check access to the data folder.")
             )
             self.error_label.show()
             self._clear_status()
@@ -946,7 +965,7 @@ class CharacterDialog(QDialog):
         self.error_label.hide()
         self._rebuild_list()
         self._load_character(saved)
-        self._set_status("Сохранено", "saved")
+        self._set_status(tr("Saved"), "saved")
         self.charactersChanged.emit()
 
     def _delete_clicked(self) -> None:
@@ -957,11 +976,14 @@ class CharacterDialog(QDialog):
             return
         confirmed = ChoiceDialog.ask(
             self,
-            "Удалить персонажа?",
-            f"«{character.name}» исчезнет из списка. Сообщения останутся в переписке "
-            "с сохранённым именем и цветом автора.",
-            confirm_text="Удалить",
-            cancel_text="Отмена",
+            tr("Delete character?"),
+            tr(
+                "“{name}” will disappear from the list. Messages will remain in the "
+                "conversation with the saved name and color of the author.",
+                name=character.name,
+            ),
+            confirm_text=tr("Delete"),
+            cancel_text=tr("Cancel"),
             icon_name="trash",
             danger=True,
         )
@@ -975,7 +997,7 @@ class CharacterDialog(QDialog):
             self.error_label.show()
             return
         except OSError:
-            self.error_label.setText("Не удалось сохранить изменения на диск.")
+            self.error_label.setText(tr("Could not save changes to disk."))
             self.error_label.show()
             return
         self._dirty = False
@@ -985,7 +1007,7 @@ class CharacterDialog(QDialog):
         if remaining:
             preferred = remaining[min(old_index, len(remaining) - 1)].id
         self._reload_all(preferred)
-        self._set_status("Персонаж удалён", "muted")
+        self._set_status(tr("Character deleted"), "muted")
         self.charactersChanged.emit()
 
     # ------------------------------------------------------------------ события окна
@@ -1041,7 +1063,7 @@ class BranchDialog(QDialog):
             default_name = self.branch.name
         else:
             if anchor_message_id is None:
-                raise StoreError("Не выбрано сообщение для ответвления.")
+                raise StoreError(tr("No message selected for branching."))
             self.anchor = store.get_message(anchor_message_id)
             self.branch = None
             self.mode = "create"
@@ -1053,7 +1075,11 @@ class BranchDialog(QDialog):
             )
 
         self.setObjectName("branchDialog")
-        self.setWindowTitle("Новая ветка — RenPad" if self.mode == "create" else "Настройка ветки — RenPad")
+        self.setWindowTitle(
+            tr("New branch — RenPad")
+            if self.mode == "create"
+            else tr("Branch settings — RenPad")
+        )
         self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
         self.setModal(True)
         self.setFixedWidth(560)
@@ -1066,22 +1092,28 @@ class BranchDialog(QDialog):
         layout.setContentsMargins(28, 24, 28, 22)
         layout.setSpacing(0)
 
-        caption = QLabel("НОВАЯ ВЕТКА" if self.mode == "create" else "НАСТРОЙКИ ВЕТКИ")
+        caption = QLabel(
+            tr("NEW BRANCH") if self.mode == "create" else tr("BRANCH SETTINGS")
+        )
         caption.setObjectName("sectionCaption")
         caption.setFont(theme.make_font(10, QFont.Bold, letter_spacing=1.1))
         layout.addWidget(caption)
         layout.addSpacing(5)
         if self.mode == "create":
-            title_text = "Куда поведёт эта ветка?"
+            title_text = tr("Where will this branch lead?")
             subtitle_text = (
-                "Ответвление появится под выбранным сообщением. Название и цвет "
-                "можно изменить в любой момент."
+                tr(
+                    "The branch will appear under the selected message. You can change "
+                    "its name and color at any time."
+                )
             )
         else:
-            title_text = "Настройте ветку"
+            title_text = tr("Configure the branch")
             subtitle_text = (
-                "Переименуйте ветку или выберите другой цвет. Он применяется к кнопке "
-                "под исходным сообщением."
+                tr(
+                    "Rename the branch or choose another color. It applies to the button "
+                    "under the source message."
+                )
             )
         title = QLabel(title_text)
         title.setObjectName("dialogTitle")
@@ -1110,7 +1142,12 @@ class BranchDialog(QDialog):
             )
             text_column = QVBoxLayout()
             text_column.setSpacing(1)
-            author_label = QLabel(f"Ответвляем от сообщения · {author.get('name', 'Автор')}")
+            author_label = QLabel(
+                tr(
+                    "Branching from a message · {author}",
+                    author=author.get("name") or tr("Author"),
+                )
+            )
             author_label.setObjectName("anchorAuthor")
             author_label.setFont(theme.make_font(11, QFont.DemiBold))
             anchor_text = ElidedLabel(
@@ -1128,14 +1165,14 @@ class BranchDialog(QDialog):
             layout.addWidget(preview)
             layout.addSpacing(13)
 
-        layout.addWidget(self._field_label("НАЗВАНИЕ ВЕТКИ"))
+        layout.addWidget(self._field_label(tr("BRANCH NAME")))
         layout.addSpacing(5)
         self.name_input = QLineEdit(default_name)
         self.name_input.setObjectName("dialogInput")
         self.name_input.setMaxLength(48)
-        self.name_input.setPlaceholderText("Например, «Тропа к маяку»")
+        self.name_input.setPlaceholderText(tr("For example, “Path to the Lighthouse”"))
         self.name_input.setMinimumHeight(42)
-        self.name_input.setAccessibleName("Название ветки")
+        self.name_input.setAccessibleName(tr("Branch name"))
         self.name_input.returnPressed.connect(self._save)
         self.name_input.textChanged.connect(self._clear_error)
         layout.addWidget(self.name_input)
@@ -1143,7 +1180,7 @@ class BranchDialog(QDialog):
 
         color_header = QHBoxLayout()
         color_header.setContentsMargins(0, 0, 0, 0)
-        color_header.addWidget(self._field_label("ЦВЕТ ВЕТКИ"))
+        color_header.addWidget(self._field_label(tr("BRANCH COLOR")))
         color_header.addStretch(1)
         self.color_hex_label = QLabel("")
         self.color_hex_label.setObjectName("colorHexLabel")
@@ -1155,12 +1192,12 @@ class BranchDialog(QDialog):
         swatch_container.setAttribute(Qt.WA_TranslucentBackground, True)
         self.swatch_layout = FlowLayout(swatch_container, h_spacing=7, v_spacing=6)
         for title, color in theme.BRANCH_PALETTE:
-            swatch = SwatchButton(color, tooltip=title, parent=swatch_container)
+            swatch = SwatchButton(color, tooltip=tr(title), parent=swatch_container)
             swatch.clicked.connect(lambda checked=False, value=color: self._set_color(value))
             self.swatch_layout.addWidget(swatch)
             self._swatches.append(swatch)
         self.custom_swatch = SwatchButton(
-            None, custom=True, tooltip="Выбрать свой цвет…", parent=swatch_container
+            None, custom=True, tooltip=tr("Choose a custom color…"), parent=swatch_container
         )
         self.custom_swatch.clicked.connect(self._pick_custom_color)
         self.swatch_layout.addWidget(self.custom_swatch)
@@ -1170,15 +1207,15 @@ class BranchDialog(QDialog):
 
         custom_row = QHBoxLayout()
         custom_row.setSpacing(8)
-        self.custom_color_button = QPushButton("Другой цвет…")
+        self.custom_color_button = QPushButton(tr("Another color…"))
         self.custom_color_button.setObjectName("customColorButton")
         self.custom_color_button.setIcon(svg_icon("palette", theme.INK_SOFT, 15))
         self.custom_color_button.setIconSize(QSize(15, 15))
         self.custom_color_button.setCursor(Qt.PointingHandCursor)
-        self.custom_color_button.setAccessibleName("Выбрать произвольный цвет ветки")
+        self.custom_color_button.setAccessibleName(tr("Choose a custom branch color"))
         self.custom_color_button.clicked.connect(self._pick_custom_color)
         custom_row.addWidget(self.custom_color_button)
-        custom_hint = QLabel("Можно выбрать любой оттенок")
+        custom_hint = QLabel(tr("You can pick any shade"))
         custom_hint.setObjectName("fieldHint")
         custom_hint.setFont(theme.make_font(11))
         custom_row.addWidget(custom_hint)
@@ -1197,7 +1234,7 @@ class BranchDialog(QDialog):
         footer = QHBoxLayout()
         footer.setSpacing(8)
         if self.mode == "edit" and self.branch_id != ROOT_BRANCH_ID:
-            self.delete_button = QPushButton("Удалить ветку")
+            self.delete_button = QPushButton(tr("Delete branch"))
             self.delete_button.setObjectName("dangerTextButton")
             self.delete_button.setIcon(svg_icon("trash", theme.DANGER, 14))
             self.delete_button.setIconSize(QSize(14, 14))
@@ -1205,19 +1242,21 @@ class BranchDialog(QDialog):
             self.delete_button.clicked.connect(self._request_delete)
             footer.addWidget(self.delete_button)
         elif self.mode == "edit":
-            root_hint = QLabel("Основную ветку нельзя удалить")
+            root_hint = QLabel(tr("The root branch cannot be deleted"))
             root_hint.setObjectName("fieldHint")
             root_hint.setFont(theme.make_font(11))
             footer.addWidget(root_hint)
         footer.addStretch(1)
-        self.cancel_button = QPushButton("Отмена")
+        self.cancel_button = QPushButton(tr("Cancel"))
         self.cancel_button.setObjectName("secondaryButton")
         self.cancel_button.setCursor(Qt.PointingHandCursor)
         self.cancel_button.setMinimumHeight(40)
         self.cancel_button.setAutoDefault(False)
         self.cancel_button.clicked.connect(self.reject)
         footer.addWidget(self.cancel_button)
-        self.save_button = QPushButton("Создать ветку" if self.mode == "create" else "Сохранить")
+        self.save_button = QPushButton(
+            tr("Create branch") if self.mode == "create" else tr("Save")
+        )
         self.save_button.setObjectName("primaryButton")
         self.save_button.setCursor(Qt.PointingHandCursor)
         self.save_button.setMinimumHeight(40)
@@ -1259,7 +1298,9 @@ class BranchDialog(QDialog):
         self.color_hex_label.setText(self._selected_color.upper())
 
     def _pick_custom_color(self) -> None:
-        chosen = QColorDialog.getColor(QColor(self._selected_color), self, "Выберите цвет ветки")
+        chosen = QColorDialog.getColor(
+            QColor(self._selected_color), self, tr("Choose a branch color")
+        )
         if chosen.isValid():
             self._set_color(chosen.name(QColor.HexRgb).upper())
         self._update_color_ui()
@@ -1288,7 +1329,7 @@ class BranchDialog(QDialog):
             return
         except OSError:
             self.error_label.setText(
-                "Не удалось сохранить ветку на диск. Проверьте доступ к папке с данными."
+                tr("Could not save the branch to disk. Check access to the data folder.")
             )
             self.error_label.show()
             return

@@ -19,10 +19,17 @@ from .chat import ChatView
 from .composer import ComposerPanel
 from .dialogs import BranchDialog, CharacterDialog, ChoiceDialog
 from .icons import app_icon, svg_icon
+from .i18n import (
+    get_language,
+    language_name,
+    plural_text,
+    save_language,
+    set_language,
+    tr,
+)
 from .rpy_dialog import RpyExportDialog
 from .sidebar import HeaderBar, SidebarPanel
 from .storage import ROOT_BRANCH_ID, StoreError
-from .utils import plural_text
 from .widgets import Toast
 
 
@@ -36,7 +43,7 @@ class MainWindow(QMainWindow):
         )
         self._characters_dialog: Optional[CharacterDialog] = None
 
-        self.setWindowTitle("RenPad — ветвящиеся диалоги")
+        self.setWindowTitle(tr("RenPad — branching dialogues"))
         self.setWindowIcon(app_icon())
         self.resize(1440, 920)
         self.setMinimumSize(1120, 720)
@@ -81,6 +88,7 @@ class MainWindow(QMainWindow):
         self.header.editRequested.connect(self.edit_branch)
         self.header.charactersRequested.connect(self.open_characters)
         self.header.importRequested.connect(self.open_rpy_export)
+        self.header.languageRequested.connect(self._on_language_requested)
 
         self.chat.branchChipRequested.connect(self.select_branch)
         self.chat.collapseRequested.connect(self.collapse_at_message)
@@ -88,7 +96,7 @@ class MainWindow(QMainWindow):
         self.chat.saveEditRequested.connect(self.save_message_edit)
         self.chat.copied.connect(
             lambda _message_id: self.show_toast(
-                "Текст сообщения скопирован", icon_name="copy"
+                tr("Message text copied"), icon_name="copy"
             )
         )
         self.chat.charactersRequested.connect(self.open_characters)
@@ -167,7 +175,7 @@ class MainWindow(QMainWindow):
             self.composer.focus_input()
             return
         if self.current_author_id is None or self.store.find_character(self.current_author_id) is None:
-            self.show_toast("Сначала создайте персонажа", icon_name="info")
+            self.show_toast(tr("Create a character first"), icon_name="info")
             self.open_characters()
             return
         try:
@@ -178,14 +186,16 @@ class MainWindow(QMainWindow):
             return
         except OSError:
             self.show_toast(
-                "Не удалось сохранить сообщение на диск. Проверьте доступ к папке данных.",
+                tr(
+                    "Could not save the message to disk. Check access to the data folder."
+                ),
                 icon_name="warning",
             )
             return
         self.composer.clear()
         self.refresh(scroll="bottom")
         self.composer.focus_input()
-        self.show_toast("Сообщение отправлено и сохранено")
+        self.show_toast(tr("Message sent and saved"))
 
     def save_message_edit(self, message_id: str, new_text: str) -> None:
         try:
@@ -195,12 +205,12 @@ class MainWindow(QMainWindow):
             return
         except OSError:
             self.show_toast(
-                "Не удалось сохранить изменение на диск. Проверьте доступ к папке данных.",
+                tr("Could not save the edit to disk. Check access to the data folder."),
                 icon_name="warning",
             )
             return
         self.refresh(scroll="keep")
-        self.show_toast("Изменения сохранены")
+        self.show_toast(tr("Changes saved"))
 
     # ------------------------------------------------------------------ ветки
     def create_branch_from(self, message_id: str) -> None:
@@ -213,7 +223,7 @@ class MainWindow(QMainWindow):
             return
         self.current_branch_id = dialog.result_branch_id
         self.refresh(scroll="bottom")
-        self.show_toast("Ветка создана и сохранена")
+        self.show_toast(tr("Branch created and saved"))
         if self.store.characters:
             self.composer.focus_input()
 
@@ -230,7 +240,7 @@ class MainWindow(QMainWindow):
             self._delete_branch_with_confirmation(branch_id)
             return
         self.refresh(scroll="keep")
-        self.show_toast("Ветка сохранена")
+        self.show_toast(tr("Branch saved"))
 
     def show_branch_menu(self, branch_id: str, global_position: QPoint) -> None:
         try:
@@ -238,12 +248,14 @@ class MainWindow(QMainWindow):
         except StoreError:
             return
         menu = QMenu(self)
-        edit_action = menu.addAction(svg_icon("edit", theme.INK_SOFT, 15), "Настроить ветку…")
+        edit_action = menu.addAction(
+            svg_icon("edit", theme.INK_SOFT, 15), tr("Configure branch…")
+        )
         delete_action = None
         if branch.id != ROOT_BRANCH_ID:
             menu.addSeparator()
             delete_action = menu.addAction(
-                svg_icon("trash", theme.DANGER, 15), "Удалить ветку"
+                svg_icon("trash", theme.DANGER, 15), tr("Delete branch")
             )
         chosen = menu.exec_(global_position)
         if chosen is edit_action:
@@ -268,27 +280,36 @@ class MainWindow(QMainWindow):
         except StoreError:
             return
         if branch.id == ROOT_BRANCH_ID:
-            self.show_toast("Основную ветку удалить нельзя", icon_name="info")
+            self.show_toast(tr("The root branch cannot be deleted"), icon_name="info")
             return
         branch_count, message_count = self.store.deletion_stats(branch_id)
-        messages_text = plural_text(message_count, "сообщение", "сообщения", "сообщений")
+        messages_text = plural_text(message_count, "message")
         if branch_count > 1:
             text = (
-                f"Ветка «{branch.name}» и вложенные в неё ветки ({branch_count} всего) "
-                f"будут удалены вместе с сообщениями: {messages_text}. "
-                "Это действие нельзя отменить."
+                tr(
+                    "The branch “{name}” and its nested branches ({count} in total) will "
+                    "be deleted together with messages: {messages}. This action cannot "
+                    "be undone.",
+                    name=branch.name,
+                    count=branch_count,
+                    messages=messages_text,
+                )
             )
         else:
             text = (
-                f"Ветка «{branch.name}» будет удалена вместе с сообщениями: {messages_text}. "
-                "Это действие нельзя отменить."
+                tr(
+                    "The branch “{name}” will be deleted together with messages: "
+                    "{messages}. This action cannot be undone.",
+                    name=branch.name,
+                    messages=messages_text,
+                )
             )
         confirmed = ChoiceDialog.ask(
             self,
-            "Удалить ветку?",
+            tr("Delete branch?"),
             text,
-            confirm_text="Удалить ветку",
-            cancel_text="Отмена",
+            confirm_text=tr("Delete branch"),
+            cancel_text=tr("Cancel"),
             icon_name="trash",
             danger=True,
         )
@@ -304,7 +325,7 @@ class MainWindow(QMainWindow):
             return
         except OSError:
             self.show_toast(
-                "Не удалось удалить ветку: данные не записались на диск.",
+                tr("Could not delete the branch: data could not be written to disk."),
                 icon_name="warning",
             )
             return
@@ -312,8 +333,11 @@ class MainWindow(QMainWindow):
             self.current_branch_id = parent_id
         self.refresh(scroll="bottom" if was_inside else "keep")
         self.show_toast(
-            f"Удалено: {plural_text(removed_branches, 'ветка', 'ветки', 'веток')}, "
-            f"{plural_text(removed_messages, 'сообщение', 'сообщения', 'сообщений')}"
+            tr(
+                "Deleted: {branches}, {messages}",
+                branches=plural_text(removed_branches, "branch"),
+                messages=plural_text(removed_messages, "message"),
+            )
         )
 
     # ------------------------------------------------------------------ персонажи
@@ -330,9 +354,67 @@ class MainWindow(QMainWindow):
         dialog = RpyExportDialog(self.store, self)
         dialog.exec_()
         if dialog.exported_path:
-            self.show_toast("Сценарий Ren’Py сохранён")
+            self.show_toast(tr("Ren’Py script saved"))
         if dialog.characters_requested:
             QTimer.singleShot(0, self.open_characters)
+
+    # ------------------------------------------------------------------ язык интерфейса
+    def _on_language_requested(self, language: str) -> None:
+        if language == get_language():
+            return
+        if not self._language_change_allowed():
+            return
+        QTimer.singleShot(0, lambda: self._apply_language(language))
+
+    def _language_change_allowed(self) -> bool:
+        dialog = self._characters_dialog
+        if dialog is not None and dialog.isVisible():
+            self.show_toast(
+                tr("Close the Characters window before changing the language."),
+                icon_name="info",
+            )
+            return False
+        return True
+
+    def _apply_language(self, language: str) -> None:
+        """Rebuild the interface in another language, keeping the draft and position."""
+        if language == get_language() or not self._language_change_allowed():
+            return
+        draft = self.composer.text()
+        save_failed = False
+        set_language(language)
+        try:
+            save_language(self.store.data_dir, language)
+        except OSError:
+            save_failed = True
+        if self._characters_dialog is not None:
+            self._characters_dialog._dirty = False
+            self._characters_dialog.close()
+            self._characters_dialog.deleteLater()
+            self._characters_dialog = None
+        old_central = self.takeCentralWidget()
+        if old_central is not None:
+            old_central.hide()
+            old_central.deleteLater()
+        self.setWindowTitle(tr("RenPad — branching dialogues"))
+        self._build_ui()
+        self._connect_signals()
+        self.refresh(scroll="bottom")
+        if draft:
+            self.composer.set_text(draft)
+        self._initial_focus()
+        if save_failed:
+            self.show_toast(
+                tr("Language changed, but the preference could not be saved."),
+                icon_name="warning",
+            )
+        else:
+            self.show_toast(
+                tr(
+                    "Language changed to {language}.",
+                    language=language_name(language),
+                )
+            )
 
     def _on_characters_changed(self) -> None:
         if self.store.find_character(self.current_author_id) is None:

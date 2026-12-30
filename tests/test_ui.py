@@ -21,11 +21,18 @@ if os.name == "nt":
 
 from PyQt5.QtCore import Qt, QTimer  # noqa: E402
 from PyQt5.QtTest import QTest  # noqa: E402
-from PyQt5.QtWidgets import QApplication, QDialog  # noqa: E402
+from PyQt5.QtWidgets import QApplication, QDialog, QLabel  # noqa: E402
 
 from renpad.app import create_application  # noqa: E402
 from renpad.demo import populate_demo  # noqa: E402
 from renpad.dialogs import BranchDialog, CharacterDialog  # noqa: E402
+from renpad.i18n import (  # noqa: E402
+    get_language,
+    load_language,
+    missing_translations,
+    reset_missing_translations,
+    set_language,
+)
 from renpad.main_window import MainWindow  # noqa: E402
 from renpad.rpy_dialog import RpyExportDialog  # noqa: E402
 from renpad.storage import ROOT_BRANCH_ID, Store  # noqa: E402
@@ -35,11 +42,15 @@ APP: QApplication = create_application()
 
 
 class UITestCase(unittest.TestCase):
+    language = "ru"
+
     def setUp(self) -> None:
         temp_root = ROOT / ".test-tmp"
         temp_root.mkdir(exist_ok=True)
         self.data_dir = temp_root / f"renpad-ui-{uuid.uuid4().hex[:10]}"
         self.data_dir.mkdir()
+        set_language(self.language)
+        reset_missing_translations()
         self.store = Store(self.data_dir, seed_if_new=True)
         self.alice, self.bob = self.store.characters
         self.widgets: list = []
@@ -54,6 +65,9 @@ class UITestCase(unittest.TestCase):
             except RuntimeError:
                 pass
         QTest.qWait(25)
+        missing = missing_translations()
+        if missing:
+            self.fail("Missing Russian translations: " + "; ".join(missing))
         shutil.rmtree(self.data_dir, ignore_errors=True)
 
     # -------------------------------------------------------------- помощники
@@ -538,7 +552,7 @@ class CharacterDialogTests(UITestCase):
         self.assertEqual(dialog.preview_name.text(), "Новый Герой")
         self.assertEqual(dialog.preview_role.text(), "guide")
         self.assertTrue(dialog._dirty)
-        self.assertIn("несохранённые", dialog.status_label.text())
+        self.assertIn("несохранённые", dialog.status_label.text().lower())
 
         changes: list[int] = []
         dialog.charactersChanged.connect(lambda: changes.append(1))
@@ -784,6 +798,152 @@ class RpyExportDialogTests(UITestCase):
         self.assertIn("диск недоступен", dialog.io_error_label.text())
         self.assertFalse(dialog.success_panel.isVisible())
         self.assertEqual(dialog.save_button.text(), "Сохранить .rpy…")
+
+
+class EnglishAndLanguageSwitchTests(UITestCase):
+    language = "en"
+
+    def test_english_interface_and_actions(self) -> None:
+        window = self.show_window()
+        self.assertEqual(get_language(), "en")
+        self.assertEqual(window.windowTitle(), "RenPad — branching dialogues")
+        self.assertEqual(window.header.title_label.text(), "Main branch")
+        self.assertEqual(window.header.eyebrow.text(), "CURRENT BRANCH")
+        self.assertEqual(window.header.meta_label.text(), "0 messages  ·  1 branch in the tree")
+        self.assertEqual(window.header.characters_button.text(), "Characters")
+        self.assertEqual(window.header.import_button.text(), "Import into Ren’Py")
+        self.assertEqual(window.header.language_button.text(), "EN")
+        self.assertIn("Language: English", window.header.language_button.toolTip())
+        sidebar_texts = [label.text() for label in window.sidebar.findChildren(QLabel)]
+        self.assertIn("RenPad", sidebar_texts)
+        self.assertIn("ALL BRANCHES", sidebar_texts)
+        self.assertIn("Autosave is on", sidebar_texts)
+        self.assertEqual(window.composer.send_button.text(), "Send")
+        self.assertEqual(window.composer.input.placeholderText(), "Write a message…")
+        self.assertEqual(window.composer.empty_author_button.text(), "Create character")
+        self.assertIsNotNone(window.chat.empty_state)
+        empty_texts = [label.text() for label in window.chat.empty_state.findChildren(QLabel)]
+        self.assertIn("Your story starts here", empty_texts)
+        self.assertIn("Choose a voice", empty_texts)
+        self.assertEqual([c.name for c in self.store.characters], ["Spark", "Beacon"])
+        self.assertEqual([c.role for c in self.store.characters], ["spark", "beacon"])
+        self.assertEqual(self.store.get_branch(ROOT_BRANCH_ID).name, "Main branch")
+
+        window.composer.set_text("Hello, RenPad!")
+        window.composer.send_button.click()
+        self.wait()
+        message = self.store.messages[0]
+        card = window.chat.cards[message.id]
+        self.assertEqual(window.composer.text(), "")
+        self.assertEqual(window.toast.label.text(), "Message sent and saved")
+        self.assertEqual(window.header.meta_label.text(), "1 message  ·  1 branch in the tree")
+        self.assertEqual(card.copy_button.text(), "Copy")
+        self.assertEqual(card.edit_button.text(), "Edit")
+        self.assertEqual(card.branch_button.text(), "Branch")
+        card.copy_button.click()
+        self.wait(20)
+        self.assertEqual(QApplication.clipboard().text(), "Hello, RenPad!")
+        self.assertEqual(card.copy_button.text(), "Copied")
+        self.assertEqual(window.toast.label.text(), "Message text copied")
+
+        # An English export dialog uses English labels and an English preview.
+        export_dialog = RpyExportDialog(self.store)
+        self.widgets.append(export_dialog)
+        export_dialog.show()
+        self.wait(100)
+        self.assertEqual(export_dialog.windowTitle(), "Import into Ren’Py")
+        self.assertIn("define spark = Character(\"Spark\", who_color=\"#CC6447\")", export_dialog.preview.toPlainText())
+        self.assertIn("# Generated by RenPad.", export_dialog.preview.toPlainText())
+        self.assertEqual(export_dialog.save_button.text(), "Save .rpy…")
+        self.assertEqual(export_dialog.cancel_button.text(), "Cancel")
+        self.assertEqual(export_dialog.characters_stat.text(), "2 characters")
+        self.assertEqual(export_dialog.branches_stat.text(), "1 branch")
+        self.assertEqual(export_dialog.messages_stat.text(), "1 message")
+
+    def test_language_switch_keeps_draft_branch_and_author_and_persists(self) -> None:
+        self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "First message.")
+        anchor = self.store.add_message(ROOT_BRANCH_ID, self.bob.id, "The fork.")
+        branch = self.store.create_branch(anchor.id, "Side path", "#3F7C85")
+        self.store.add_message(branch.id, self.alice.id, "On the side path.")
+        window = self.show_window()
+        window.select_branch(branch.id)
+        self.wait()
+        window.composer.combo.setCurrentIndex(1)
+        self.wait(20)
+        selected_author = window.current_author_id
+        window.composer.set_text("Draft that must survive the switch")
+        self.wait(20)
+
+        QTest.mouseClick(window.header.language_button, Qt.LeftButton)
+        self.wait(180)
+
+        self.assertEqual(get_language(), "ru")
+        self.assertEqual(window.current_branch_id, branch.id)
+        self.assertEqual(window.current_author_id, selected_author)
+        self.assertEqual(window.composer.text(), "Draft that must survive the switch")
+        self.assertEqual(window.windowTitle(), "RenPad — ветвящиеся диалоги")
+        self.assertEqual(window.header.eyebrow.text(), "ТЕКУЩАЯ ВЕТКА")
+        self.assertEqual(window.header.title_label.text(), "Side path")
+        self.assertEqual(window.header.characters_button.text(), "Персонажи")
+        self.assertEqual(window.header.import_button.text(), "Импорт в Ren’Py")
+        self.assertEqual(window.header.language_button.text(), "RU")
+        self.assertEqual(window.composer.send_button.text(), "Отправить")
+        self.assertEqual(window.composer.input.placeholderText(), "Напишите сообщение…")
+        sidebar_texts = [label.text() for label in window.sidebar.findChildren(QLabel)]
+        self.assertIn("ВСЕ ВЕТКИ", sidebar_texts)
+        self.assertIn("Автосохранение включено", sidebar_texts)
+        self.assertEqual(json.loads((self.data_dir / "settings.json").read_text(encoding="utf-8"))["language"], "ru")
+        self.assertEqual(load_language(self.data_dir), "ru")
+        self.assertIn("Русский", window.toast.label.text())
+
+        # Switch back to English: the same draft and branch are preserved.
+        window.header.languageRequested.emit("en")
+        self.wait(180)
+        self.assertEqual(get_language(), "en")
+        self.assertEqual(window.current_branch_id, branch.id)
+        self.assertEqual(window.composer.text(), "Draft that must survive the switch")
+        self.assertEqual(window.header.eyebrow.text(), "CURRENT BRANCH")
+        self.assertEqual(window.header.language_button.text(), "EN")
+        self.assertEqual(window.composer.send_button.text(), "Send")
+        self.assertEqual(json.loads((self.data_dir / "settings.json").read_text(encoding="utf-8"))["language"], "en")
+        self.assertIn("English", window.toast.label.text())
+
+    def test_language_switch_is_blocked_while_characters_window_is_open(self) -> None:
+        window = self.show_window()
+        window.open_characters()
+        self.wait()
+        dialog = window._characters_dialog
+        self.assertIsNotNone(dialog)
+        self.widgets.append(dialog)
+        self.assertEqual(dialog.windowTitle(), "Characters — RenPad")
+        self.assertEqual(dialog.new_button.text(), "New character")
+
+        window.header.languageRequested.emit("ru")
+        self.wait(100)
+        self.assertEqual(get_language(), "en")
+        self.assertEqual(window.header.language_button.text(), "EN")
+        self.assertTrue(dialog.isVisible())
+        self.assertIn("Close the Characters window", window.toast.label.text())
+
+        dialog._dirty = False
+        dialog.close()
+        self.wait(40)
+        window.header.languageRequested.emit("ru")
+        self.wait(180)
+        self.assertEqual(get_language(), "ru")
+        self.assertEqual(window.header.language_button.text(), "RU")
+        self.assertIsNone(window._characters_dialog)
+
+        window.open_characters()
+        self.wait(100)
+        new_dialog = window._characters_dialog
+        self.assertIsNotNone(new_dialog)
+        self.widgets.append(new_dialog)
+        self.assertIsNot(new_dialog, dialog)
+        self.assertEqual(new_dialog.windowTitle(), "Персонажи — RenPad")
+        self.assertEqual(new_dialog.new_button.text(), "Новый персонаж")
+        new_dialog._dirty = False
+        new_dialog.close()
 
 
 class BranchDialogTests(UITestCase):

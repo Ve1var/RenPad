@@ -16,6 +16,7 @@ from . import theme
 from .demo import populate_demo
 from .dialogs import ChoiceDialog
 from .icons import app_icon
+from .i18n import load_language, set_language, tr
 from .main_window import MainWindow
 from .storage import Store
 
@@ -36,17 +37,17 @@ def default_data_dir() -> Path:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="RenPad",
-        description="Ветвящиеся диалоги с персонажами. Все изменения сохраняются автоматически.",
+        description="Branching dialogues with characters. Every change is saved automatically.",
     )
     parser.add_argument(
         "--data-dir",
-        metavar="ПАПКА",
-        help="Папка для data.json (по умолчанию — системная папка данных пользователя).",
+        metavar="DIR",
+        help="Folder for data.json (default: the user's system data folder).",
     )
     parser.add_argument(
         "--demo",
         action="store_true",
-        help="Открыть демонстрационную историю в подпапке demo, не смешивая её с основными данными.",
+        help="Open the demo story in a demo subfolder without mixing it with the main data.",
     )
     parser.add_argument("--version", action="version", version=f"RenPad {__version__}")
     return parser
@@ -79,6 +80,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         Path(args.data_dir).expanduser().resolve() if args.data_dir else default_data_dir()
     )
     data_dir = base_dir / "demo" if args.demo else base_dir
+    set_language(load_language(data_dir))
     first_run = not (data_dir / "data.json").exists()
     try:
         store = Store(data_dir, seed_if_new=True, recover=True)
@@ -88,9 +90,12 @@ def main(argv: Optional[list[str]] = None) -> int:
         QMessageBox.critical(
             None,
             "RenPad",
-            "Не удалось открыть папку с данными:\n"
-            f"{data_dir}\n\n{exc}\n\n"
-            "Попробуйте запустить приложение с параметром --data-dir, указав доступную папку.",
+            tr(
+                "Could not open the data folder:\n{folder}\n\n{error}\n\n"
+                "Try launching the app with --data-dir pointing to an accessible folder.",
+                folder=data_dir,
+                error=exc,
+            ),
         )
         return 1
 
@@ -103,11 +108,13 @@ def main(argv: Optional[list[str]] = None) -> int:
         def show_recovery_notice() -> None:
             ChoiceDialog.ask(
                 window,
-                "Файл данных восстановлен",
-                "Прежний файл data.json не удалось прочитать, поэтому приложение начало "
-                "новое пространство. Повреждённая копия сохранена рядом:\n"
-                f"{backup.name}",
-                confirm_text="Понятно",
+                tr("Data file recovered"),
+                tr(
+                    "The previous data.json could not be read, so the app started a new "
+                    "workspace. A damaged copy was saved next to it:\n{backup}",
+                    backup=backup.name,
+                ),
+                confirm_text=tr("Got it"),
                 cancel_text=None,
                 icon_name="info",
             )

@@ -19,6 +19,7 @@ from renpad.rpy_export import (  # noqa: E402
     validate_export,
     write_rpy,
 )
+from renpad.i18n import set_language  # noqa: E402
 from renpad.storage import ROOT_BRANCH_ID, Store, ValidationError  # noqa: E402
 
 
@@ -28,6 +29,7 @@ class RpyExportTestCase(unittest.TestCase):
         temp_root.mkdir(exist_ok=True)
         self.data_dir = temp_root / f"renpad-rpy-{uuid.uuid4().hex[:10]}"
         self.data_dir.mkdir()
+        set_language("ru")
         self.store = Store(self.data_dir, seed_if_new=True)
         self.iskra, self.mayak = self.store.characters
 

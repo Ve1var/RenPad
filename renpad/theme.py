@@ -37,32 +37,32 @@ MONO_FAMILY = "Cascadia Mono"
 
 # Цвета персонажей
 CHARACTER_PALETTE: list[tuple[str, str]] = [
-    ("Коралл", "#CC6447"),
-    ("Море", "#3F7C85"),
-    ("Шалфей", "#6C8F62"),
-    ("Лаванда", "#7A5EA8"),
-    ("Янтарь", "#B8791F"),
-    ("Роза", "#B95474"),
-    ("Небо", "#4F7FAE"),
-    ("Графит", "#53636A"),
-    ("Терракота", "#B65B3F"),
-    ("Олива", "#7D8A3F"),
-    ("Индиго", "#4B5B9A"),
-    ("Вишня", "#A63E56"),
+    ("Coral", "#CC6447"),
+    ("Sea", "#3F7C85"),
+    ("Sage", "#6C8F62"),
+    ("Lavender", "#7A5EA8"),
+    ("Amber", "#B8791F"),
+    ("Rose", "#B95474"),
+    ("Sky", "#4F7FAE"),
+    ("Graphite", "#53636A"),
+    ("Terracotta", "#B65B3F"),
+    ("Olive", "#7D8A3F"),
+    ("Indigo", "#4B5B9A"),
+    ("Cherry", "#A63E56"),
 ]
 
 # Цвета веток
 BRANCH_PALETTE: list[tuple[str, str]] = [
-    ("Хвоя", "#2F5D50"),
-    ("Море", "#3F7C85"),
-    ("Коралл", "#BF5A43"),
-    ("Лаванда", "#7A5EA8"),
-    ("Янтарь", "#A87427"),
-    ("Роза", "#B44F70"),
-    ("Шалфей", "#5E7D4F"),
-    ("Индиго", "#4B6FA8"),
-    ("Какао", "#8A5A44"),
-    ("Графит", "#56636E"),
+    ("Pine", "#2F5D50"),
+    ("Sea", "#3F7C85"),
+    ("Coral", "#BF5A43"),
+    ("Lavender", "#7A5EA8"),
+    ("Amber", "#A87427"),
+    ("Rose", "#B44F70"),
+    ("Sage", "#5E7D4F"),
+    ("Indigo", "#4B6FA8"),
+    ("Cocoa", "#8A5A44"),
+    ("Graphite", "#56636E"),
 ]
 
 
@@ -319,6 +319,22 @@ QPushButton#headerIconButton:hover {{
     border-color: #DCD3C5;
 }}
 QPushButton#headerIconButton:pressed {{
+    background-color: #E2DACD;
+}}
+QPushButton#languageButton {{
+    background: transparent;
+    color: {INK_SOFT};
+    border: 1px solid transparent;
+    border-radius: 9px;
+    padding: 7px 9px;
+    font-size: 12px;
+    font-weight: 600;
+}}
+QPushButton#languageButton:hover {{
+    background-color: #ECE6DB;
+    border-color: #DCD3C5;
+}}
+QPushButton#languageButton:pressed {{
     background-color: #E2DACD;
 }}
 QPushButton#charactersButton {{
