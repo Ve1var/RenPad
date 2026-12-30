@@ -277,6 +277,29 @@ class MainWindowTests(UITestCase):
         self.assertIn(extra_msg.id, window.chat.visible_ids)
         self.assertTrue(window.sidebar.items[extra.id].active)
 
+    def test_sidebar_places_nested_branches_directly_under_parent(self) -> None:
+        root_message = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Главная развилка.")
+        cafe = self.store.create_branch(root_message.id, "Кафе", "#8A5A44")
+        walk = self.store.create_branch(root_message.id, "Пешком", "#2F5D50")
+        bus = self.store.create_branch(root_message.id, "На автобусе", "#8A5A44")
+        cafe_message = self.store.add_message(cafe.id, self.alice.id, "Что закажем?")
+        tea = self.store.create_branch(cafe_message.id, "Чай", "#A87427")
+        coffee = self.store.create_branch(cafe_message.id, "Кофе", "#4B5B9A")
+
+        window = self.show_window()
+        self.wait(120)
+        items = window.sidebar.items
+        self.assertEqual(
+            list(items),
+            [ROOT_BRANCH_ID, cafe.id, tea.id, coffee.id, walk.id, bus.id],
+        )
+        self.assertEqual(items[tea.id].full_depth, 2)
+        self.assertEqual(items[coffee.id].full_depth, 2)
+        self.assertLess(items[cafe.id].y(), items[tea.id].y())
+        self.assertLess(items[tea.id].y(), items[coffee.id].y())
+        self.assertLess(items[coffee.id].y(), items[walk.id].y())
+        self.assertLess(items[walk.id].y(), items[bus.id].y())
+
     def test_click_anchor_message_hides_open_branches(self) -> None:
         anchor, (b1, b2, _b3), (_m1, m2, _m3) = self.add_three_branches()
         nested = self.store.create_branch(m2.id, "Голос за дверью", "#B44F70")

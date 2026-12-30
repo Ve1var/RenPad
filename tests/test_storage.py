@@ -177,6 +177,29 @@ class StorageTestCase(unittest.TestCase):
             [first, anchor],
         )
 
+    def test_branch_tree_keeps_children_under_parent_regardless_of_creation_order(self) -> None:
+        root_message = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Корень")
+        first = self.store.create_branch(root_message.id, "Первая", "#3F7C85")
+        first_message = self.store.add_message(first.id, self.bob.id, "Сообщение первой")
+        second = self.store.create_branch(root_message.id, "Вторая", "#B44F70")
+        third = self.store.create_branch(root_message.id, "Третья", "#BF5A43")
+        nested = self.store.create_branch(first_message.id, "Вложенная", "#7A5EA8")
+        nested_message = self.store.add_message(nested.id, self.alice.id, "Сообщение вложенной")
+        deep = self.store.create_branch(nested_message.id, "Глубокая", "#A87427")
+
+        tree = self.store.branch_tree()
+        self.assertEqual(
+            [(branch.id, depth) for branch, depth in tree],
+            [
+                (ROOT_BRANCH_ID, 0),
+                (first.id, 1),
+                (nested.id, 2),
+                (deep.id, 3),
+                (second.id, 1),
+                (third.id, 1),
+            ],
+        )
+
     def test_branch_name_rename_and_color_are_saved(self) -> None:
         root_msg = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Развилка")
         branch = self.store.create_branch(root_msg.id, "Ветка 1", "#3F7C85")

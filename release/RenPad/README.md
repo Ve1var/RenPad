@@ -1,6 +1,6 @@
-# RenPad 1.1.0 — portable Windows release folder
+# RenPad 1.1.1 — portable Windows release folder
 
-This folder is the **ready-to-archive release directory** for RenPad 1.1.0. The build script puts `RenPad.exe` and its `_internal\` runtime here, while this README, the release notes and all license files are kept in version control. After the build, archive the entire `RenPad` folder as `RenPad-1.1.0-windows-x64.zip` and attach that ZIP to a GitHub Release. Do not commit the generated `.exe`, `_internal\` or ZIP files to the repository.
+This folder is the **ready-to-archive release directory** for RenPad 1.1.1. The build script puts `RenPad.exe` and its `_internal\` runtime here, while this README, the release notes and all license files are kept in version control. After the build, archive the entire `RenPad` folder as `RenPad-1.1.1-windows-x64.zip` and attach that ZIP to a GitHub Release. Do not commit the generated `.exe`, `_internal\` or ZIP files to the repository.
 
 ## What is in this folder
 
@@ -14,13 +14,13 @@ This folder is the **ready-to-archive release directory** for RenPad 1.1.0. The 
 | `THIRD_PARTY_NOTICES.md` | Repository | Plain-language map of third-party components, their licenses and the redistribution obligations. |
 | `SOURCE_OFFER.md` | Repository | Where to obtain the corresponding source code required by the GPL v3 terms of PyQt5. |
 | `licenses\` | Repository | Full third-party license texts and notices. See `licenses\README.md` for the index. |
-| `RenPad-1.1.0-windows-x64.zip` | You (or the build script with `-Zip`) | The archive to upload to GitHub Releases. It lives outside this folder, in `release\`. Never put the ZIP inside the `RenPad` folder that it contains. |
+| `RenPad-1.1.1-windows-x64.zip` | You (or the build script with `-Zip`) | The archive to upload to GitHub Releases. It lives outside this folder, in `release\`. Never put the ZIP inside the `RenPad` folder that it contains. |
 
 The ZIP is the only file you upload to the Releases page. It must contain a single top-level `RenPad\` folder with the executable, `_internal\` and all documentation/license files. GitHub Releases does not accept a bare folder, which is why the folder is archived first.
 
 ## Run the portable build
 
-1. Extract `RenPad-1.1.0-windows-x64.zip` to any folder (for example, `D:\Apps\RenPad`). No installer or administrator rights are required.
+1. Extract `RenPad-1.1.1-windows-x64.zip` to any folder (for example, `D:\Apps\RenPad`). No installer or administrator rights are required.
 2. Run `RenPad.exe`. Keep `_internal\` beside it.
 3. Story data, settings and the interface language are stored in `%APPDATA%\RenPad\` (`data.json` and `settings.json`), not in the program folder.
 4. The executable is not code-signed, so Windows SmartScreen may show "Windows protected your PC" on first launch. Choose **More info → Run anyway** only if you trust the source of the download.
@@ -59,12 +59,12 @@ To create the ZIP in the same run:
 Without `-Zip`, create the archive yourself after a successful build:
 
 ```powershell
-python tools\make_release_zip.py .\release\RenPad .\release\RenPad-1.1.0-windows-x64.zip
+python tools\make_release_zip.py .\release\RenPad .\release\RenPad-1.1.1-windows-x64.zip
 ```
 
 The helper uses Python's standard `zipfile` module and writes standard forward-slash entry names (`RenPad/...`). Windows PowerShell's `Compress-Archive` writes backslashes in entry names, which some archive tools do not read correctly, so it is not used for the release archive.
 
-Then open **Releases → Draft a new release**, create tag `v1.1.0`, paste the contents of `RELEASE_NOTES.md` into the description, attach the ZIP as a binary asset, and publish. The source archive GitHub creates for the tag is separate from the compiled ZIP.
+Then open **Releases → Draft a new release**, create tag `v1.1.1`, paste the contents of `RELEASE_NOTES.md` into the description, attach the ZIP as a binary asset, and publish. The source archive GitHub creates for the tag is separate from the compiled ZIP.
 
 ### Raw PyInstaller command
 
@@ -90,7 +90,7 @@ Use the script for normal rebuilds — it performs these steps safely and checks
 | `RenPad.spec` | PyInstaller specification: one-dir, windowed (`console=False`), name `RenPad`, icon and Windows version resource, UPX disabled. |
 | `requirements-build.txt` | Build environment: `PyQt5` from `requirements.txt` plus pinned PyInstaller. |
 | `assets\renpad.ico` | Multi-size Windows application icon generated from the vector RenPad logo. |
-| `assets\version_info.txt` | Windows version resource (product/file version `1.1.0.0`, author `Ve1var`). |
+| `assets\version_info.txt` | Windows version resource (product/file version `1.1.1.0`, author `Ve1var`). |
 | `tools\build_release.ps1` | Build, staging, license check and optional ZIP step. |
 | `tools\make_release_zip.py` | Creates the release ZIP with standard forward-slash paths (used by `-Zip`). |
 | `build\` | Ignored staging directory for PyInstaller work files, logs and raw output. |

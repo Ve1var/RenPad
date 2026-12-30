@@ -705,8 +705,24 @@ class Store:
         return visible, active_children
 
     def branch_tree(self) -> list[tuple[Branch, int]]:
-        """Все ветки в порядке создания вместе с их глубиной."""
-        return [(branch, self.branch_depth(branch.id)) for branch in self.branches]
+        """Все ветки в порядке обхода дерева вместе с их глубиной.
+
+        Каждая ветка идёт сразу после своего родителя; соседние ветки
+        сохраняют порядок создания. Это порядок отображения в боковой панели.
+        """
+        children_by_parent: dict[Optional[str], list[Branch]] = {}
+        for branch in self.branches:
+            children_by_parent.setdefault(branch.parent_branch_id, []).append(branch)
+        root = self.get_branch(ROOT_BRANCH_ID)
+        result: list[tuple[Branch, int]] = []
+        stack: list[tuple[Branch, int]] = [(root, 0)]
+        while stack:
+            branch, depth = stack.pop()
+            result.append((branch, depth))
+            children = children_by_parent.get(branch.id, [])
+            for child in reversed(children):
+                stack.append((child, depth + 1))
+        return result
 
     def suggest_branch_name(self) -> str:
         used = {branch.name.casefold() for branch in self.branches}
