@@ -2,7 +2,14 @@
 
 from __future__ import annotations
 
+import colorsys
+import re
+
 from PyQt5.QtGui import QColor, QFont
+from PyQt5.QtGui import QPalette
+from PyQt5.QtWidgets import QApplication
+
+from .i18n import load_setting, save_setting
 
 
 # Бумажная основа и чернила
@@ -321,7 +328,7 @@ QPushButton#headerIconButton:hover {{
 QPushButton#headerIconButton:pressed {{
     background-color: #E2DACD;
 }}
-QPushButton#languageButton {{
+QPushButton#languageButton, QPushButton#themeButton {{
     background: transparent;
     color: {INK_SOFT};
     border: 1px solid transparent;
@@ -330,11 +337,11 @@ QPushButton#languageButton {{
     font-size: 12px;
     font-weight: 600;
 }}
-QPushButton#languageButton:hover {{
+QPushButton#languageButton:hover, QPushButton#themeButton:hover {{
     background-color: #ECE6DB;
     border-color: #DCD3C5;
 }}
-QPushButton#languageButton:pressed {{
+QPushButton#languageButton:pressed, QPushButton#themeButton:pressed {{
     background-color: #E2DACD;
 }}
 QPushButton#charactersButton {{
@@ -1129,3 +1136,271 @@ QLabel#toastLabel {{
     font-weight: 600;
 }}
 """
+
+
+# --------------------------------------------------------------------------- темы
+LIGHT_COLORS = {
+    "BG": BG,
+    "BG_DEEP": BG_DEEP,
+    "SURFACE": SURFACE,
+    "CARD": CARD,
+    "INK": INK,
+    "INK_SOFT": INK_SOFT,
+    "MUTED": MUTED,
+    "MUTED_LIGHT": MUTED_LIGHT,
+    "LINE": LINE,
+    "LINE_SOFT": LINE_SOFT,
+    "PINE": PINE,
+    "PINE_DARK": PINE_DARK,
+    "PINE_HOVER": PINE_HOVER,
+    "PINE_DEEP": PINE_DEEP,
+    "PINE_PANEL": PINE_PANEL,
+    "GOLD": GOLD,
+    "GOLD_SOFT": GOLD_SOFT,
+    "CORAL": CORAL,
+    "DANGER": DANGER,
+    "DANGER_SOFT": DANGER_SOFT,
+    "SUCCESS": SUCCESS,
+}
+
+DARK_COLORS = {
+    "BG": "#111916",
+    "BG_DEEP": "#0C1310",
+    "SURFACE": "#1A241F",
+    "CARD": "#202B25",
+    "INK": "#F2ECE1",
+    "INK_SOFT": "#C7D2CA",
+    "MUTED": "#98AAA0",
+    "MUTED_LIGHT": "#74867B",
+    "LINE": "#3A4840",
+    "LINE_SOFT": "#2B3831",
+    "PINE": "#63B99B",
+    "PINE_DARK": "#3A806B",
+    "PINE_HOVER": "#73C7AA",
+    "PINE_DEEP": "#0B130F",
+    "PINE_PANEL": "#1A2C24",
+    "GOLD": "#E3C27C",
+    "GOLD_SOFT": "#3D3423",
+    "CORAL": "#E88B74",
+    "DANGER": "#E58374",
+    "DANGER_SOFT": "#3A2420",
+    "SUCCESS": "#77C4A0",
+}
+
+_APP_QSS_LIGHT = APP_QSS
+_current_theme = "light"
+
+_DARK_BUTTON = "#2F7D64"
+_DARK_BUTTON_HOVER = "#3A9277"
+_DARK_BUTTON_PRESSED = "#245F4C"
+
+_DARK_FOREGROUND_MAP = {
+    LIGHT_COLORS["INK"]: DARK_COLORS["INK"],
+    LIGHT_COLORS["INK_SOFT"]: DARK_COLORS["INK_SOFT"],
+    LIGHT_COLORS["MUTED"]: DARK_COLORS["MUTED"],
+    LIGHT_COLORS["MUTED_LIGHT"]: DARK_COLORS["MUTED_LIGHT"],
+    LIGHT_COLORS["PINE"]: DARK_COLORS["PINE"],
+    LIGHT_COLORS["PINE_DARK"]: DARK_COLORS["PINE_DARK"],
+    LIGHT_COLORS["PINE_HOVER"]: DARK_COLORS["PINE_HOVER"],
+    LIGHT_COLORS["GOLD"]: DARK_COLORS["GOLD"],
+    LIGHT_COLORS["CORAL"]: DARK_COLORS["CORAL"],
+    LIGHT_COLORS["DANGER"]: DARK_COLORS["DANGER"],
+    LIGHT_COLORS["SUCCESS"]: DARK_COLORS["SUCCESS"],
+}
+
+_DARK_BACKGROUND_MAP = {
+    LIGHT_COLORS["BG"]: DARK_COLORS["BG"],
+    LIGHT_COLORS["BG_DEEP"]: DARK_COLORS["BG_DEEP"],
+    LIGHT_COLORS["SURFACE"]: DARK_COLORS["SURFACE"],
+    LIGHT_COLORS["CARD"]: DARK_COLORS["CARD"],
+    LIGHT_COLORS["LINE"]: DARK_COLORS["LINE"],
+    LIGHT_COLORS["LINE_SOFT"]: DARK_COLORS["LINE_SOFT"],
+    LIGHT_COLORS["PINE"]: _DARK_BUTTON,
+    LIGHT_COLORS["PINE_HOVER"]: _DARK_BUTTON_HOVER,
+    LIGHT_COLORS["PINE_DARK"]: _DARK_BUTTON_PRESSED,
+    LIGHT_COLORS["PINE_DEEP"]: DARK_COLORS["PINE_DEEP"],
+    LIGHT_COLORS["PINE_PANEL"]: DARK_COLORS["PINE_PANEL"],
+    LIGHT_COLORS["GOLD_SOFT"]: DARK_COLORS["GOLD_SOFT"],
+    LIGHT_COLORS["DANGER_SOFT"]: DARK_COLORS["DANGER_SOFT"],
+    "#F7F4ED": DARK_COLORS["BG"],
+    "#F5EFE4": "#131D18",
+    "#FAF7F1": DARK_COLORS["BG"],
+    "#F0EBE1": "#131D18",
+    "#F3EEE4": "#18231E",
+    "#F0EBE2": "#1D2822",
+    "#F0EDE6": "#18211C",
+    "#F3EEE5": "#1A251F",
+    "#F1EADF": "#1E2923",
+    "#F1ECE2": "#1F2A24",
+    "#ECE6DB": "#1C2621",
+    "#E9E2D6": "#1D2822",
+    "#E2DACD": "#232F28",
+    "#F2EEE6": "#1E2923",
+    "#F4F0E8": "#1C2721",
+    "#F3ECE0": "#1D2822",
+    "#F7F2E9": "#1A251F",
+    "#E9DFCE": "#28332C",
+    "#F8FAF8": "#19231E",
+    "#FBF8F2": "#19231E",
+    "#CFE0D6": "#2B4136",
+    "#C8DDD0": "#263B31",
+    "#C5D1CA": "#2B3A32",
+    "#E8EFE9": "#22342C",
+    "#E8F0EA": "#1F3129",
+    "#EAF3ED": "#1E3028",
+    "#FBEDEA": "#3A2420",
+    "#FBEDE9": "#3A2420",
+    "#F6DDD8": "#3A2522",
+    "#F4D9D2": "#3A2522",
+}
+
+_DARK_BORDER_MAP = {
+    LIGHT_COLORS["LINE"]: DARK_COLORS["LINE"],
+    LIGHT_COLORS["LINE_SOFT"]: DARK_COLORS["LINE_SOFT"],
+    LIGHT_COLORS["PINE"]: DARK_COLORS["PINE"],
+    LIGHT_COLORS["PINE_HOVER"]: DARK_COLORS["PINE_HOVER"],
+    LIGHT_COLORS["PINE_DARK"]: DARK_COLORS["PINE_DARK"],
+    LIGHT_COLORS["DANGER"]: DARK_COLORS["DANGER"],
+    LIGHT_COLORS["GOLD"]: DARK_COLORS["GOLD"],
+    "#467863": "#6BBFA1",
+    "#2F5D50": "#67B69F",
+}
+
+
+def normalize_theme(value) -> str:
+    return value if value in ("light", "dark") else "light"
+
+
+def current_theme() -> str:
+    return _current_theme
+
+
+def load_theme(data_dir) -> str:
+    return normalize_theme(load_setting(data_dir, "theme", "light"))
+
+
+def save_theme(data_dir, value: str) -> None:
+    save_setting(data_dir, "theme", normalize_theme(value))
+
+
+def _hls_remap(value: str, lightness: float, saturation_cap: float) -> str:
+    red, green, blue = _rgb(value)
+    hue, _old_lightness, saturation = colorsys.rgb_to_hls(
+        red / 255.0, green / 255.0, blue / 255.0
+    )
+    out_r, out_g, out_b = colorsys.hls_to_rgb(
+        hue, lightness, min(saturation, saturation_cap)
+    )
+    return "#{:02X}{:02X}{:02X}".format(
+        round(out_r * 255), round(out_g * 255), round(out_b * 255)
+    )
+
+
+def _dark_foreground(value: str) -> str:
+    if value in _DARK_FOREGROUND_MAP:
+        return _DARK_FOREGROUND_MAP[value]
+    relative = luminance(value)
+    if relative >= 0.55:
+        return value
+    target = min(0.93, 0.62 + max(0.0, 0.5 - relative) * 0.38)
+    return _hls_remap(value, target, 0.70)
+
+
+def _dark_background(value: str) -> str:
+    if value in _DARK_BACKGROUND_MAP:
+        return _DARK_BACKGROUND_MAP[value]
+    relative = luminance(value)
+    if relative <= 0.16:
+        return value
+    target = min(0.29, 0.12 + (1.0 - relative) * 0.20)
+    return _hls_remap(value, target, 0.35)
+
+
+def _dark_border(value: str) -> str:
+    if value in _DARK_BORDER_MAP:
+        return _DARK_BORDER_MAP[value]
+    relative = luminance(value)
+    if relative <= 0.25:
+        return value
+    target = min(0.34, 0.18 + (relative - 0.25) * 0.22)
+    return _hls_remap(value, target, 0.35)
+
+
+def _dark_colours_in_line(line: str, kind: str) -> str:
+    if kind == "fg":
+        transform = _dark_foreground
+    elif kind == "bg":
+        transform = _dark_background
+    else:
+        transform = _dark_border
+    return re.sub(r"#[0-9A-Fa-f]{6}", lambda match: transform(match.group(0)), line)
+
+
+def _build_dark_qss(source: str) -> str:
+    """Turn the light stylesheet into a coherent dark one by declaration role."""
+    result: list[str] = []
+    for line in source.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("stop"):
+            result.append(line)
+            continue
+        if stripped.startswith("color:") or stripped.startswith("selection-color:"):
+            kind = "fg"
+        elif stripped.startswith("background"):
+            kind = "bg"
+        elif stripped.startswith("selection-background-color:"):
+            kind = "bg"
+        elif stripped.startswith("border"):
+            kind = "border"
+        else:
+            kind = ""
+        result.append(
+            _dark_colours_in_line(line, kind) if kind and "#" in line else line
+        )
+    return "\n".join(result)
+
+
+_APP_QSS_DARK = _build_dark_qss(_APP_QSS_LIGHT)
+
+
+def application_palette() -> QPalette:
+    """Palette for controls and labels not styled by the global stylesheet."""
+    palette = QPalette()
+    palette.setColor(QPalette.Window, QColor(BG))
+    palette.setColor(QPalette.WindowText, QColor(INK))
+    palette.setColor(QPalette.Base, QColor(SURFACE))
+    palette.setColor(QPalette.AlternateBase, QColor(BG_DEEP))
+    palette.setColor(QPalette.Text, QColor(INK))
+    palette.setColor(QPalette.Button, QColor(SURFACE))
+    palette.setColor(QPalette.ButtonText, QColor(INK))
+    palette.setColor(QPalette.BrightText, QColor("#FFFFFF"))
+    palette.setColor(QPalette.ToolTipBase, QColor(CARD))
+    palette.setColor(QPalette.ToolTipText, QColor(INK))
+    palette.setColor(QPalette.Highlight, QColor(PINE))
+    palette.setColor(QPalette.HighlightedText, QColor(contrast_color(PINE)))
+    palette.setColor(QPalette.Link, QColor(PINE))
+    palette.setColor(QPalette.LinkVisited, QColor(PINE_HOVER))
+    palette.setColor(QPalette.Light, QColor(LINE))
+    palette.setColor(QPalette.Midlight, QColor(LINE_SOFT))
+    palette.setColor(QPalette.Dark, QColor(LINE))
+    palette.setColor(QPalette.Mid, QColor(LINE_SOFT))
+    palette.setColor(QPalette.Shadow, QColor(BG_DEEP))
+    if hasattr(QPalette, "PlaceholderText"):
+        palette.setColor(QPalette.PlaceholderText, QColor(MUTED))
+    for role in (QPalette.WindowText, QPalette.Text, QPalette.ButtonText):
+        palette.setColor(QPalette.Disabled, role, QColor(MUTED))
+    return palette
+
+
+def set_theme(value: str) -> str:
+    """Switch the active palette and stylesheet; rebuild UI to apply it."""
+    global APP_QSS, _current_theme
+    _current_theme = normalize_theme(value)
+    palette = DARK_COLORS if _current_theme == "dark" else LIGHT_COLORS
+    globals().update(palette)
+    APP_QSS = _APP_QSS_DARK if _current_theme == "dark" else _APP_QSS_LIGHT
+    app = QApplication.instance()
+    if app is not None:
+        app.setPalette(application_palette())
+        app.setStyleSheet(APP_QSS)
+    return _current_theme

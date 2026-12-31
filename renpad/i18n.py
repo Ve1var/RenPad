@@ -49,16 +49,24 @@ def _read_settings(data_dir: str | os.PathLike[str]) -> dict:
 
 
 def load_language(data_dir: str | os.PathLike[str]) -> str:
-    raw = _read_settings(data_dir)
-    return normalize_language(raw.get("language"))
+    return normalize_language(load_setting(data_dir, "language"))
 
 
 def save_language(data_dir: str | os.PathLike[str], language: str) -> None:
-    language = normalize_language(language)
+    save_setting(data_dir, "language", normalize_language(language))
+
+
+def load_setting(data_dir: str | os.PathLike[str], key: str, default=None):
+    """Read one extra key from settings.json, keeping language handling separate."""
+    return _read_settings(data_dir).get(key, default)
+
+
+def save_setting(data_dir: str | os.PathLike[str], key: str, value) -> None:
+    """Atomically update one key in settings.json while preserving all others."""
     directory = Path(data_dir)
     directory.mkdir(parents=True, exist_ok=True)
     settings = _read_settings(directory)
-    settings["language"] = language
+    settings[key] = value
     path = directory / SETTINGS_FILENAME
     temp = path.with_name(path.name + ".tmp")
     try:
@@ -376,7 +384,9 @@ RU_TRANSLATIONS: dict[str, str] = {
     "Story (dialogue, branches, conditions)": "История (диалоги, ветки, условия)",
     "Characters and relationships (trust variables)": "Персонажи и отношения (переменные отношений)",
     "FILES TO EXPORT": "ФАЙЛЫ ДЛЯ ЭКСПОРТА",
-    "The story file uses relationship variables from the characters and relationships file. Keep renpad_relationships.rpy in the project, or check the second box to export it too.": "Файл истории использует переменные отношений из файла персонажей и отношений. Оставьте renpad_relationships.rpy в проекте или отметьте второй флажок, чтобы экспортировать его тоже.",
+    "The story file uses relationship variables from the characters and relationships file. Keep the exported relationships .rpy in the project, or check the second box to export it too.": "Файл истории использует переменные отношений из файла персонажей и отношений. Оставьте экспортированный файл отношений в проекте или отметьте второй флажок, чтобы экспортировать его тоже.",
+    "Save the relationships file": "Куда сохранять отношения",
+    "Choose a different file for the relationships.": "Выберите другой файл для отношений.",
     "# Story export is disabled.": "# Экспорт истории отключён.",
     "# Characters and relationships export is disabled.": "# Экспорт персонажей и отношений отключён.",
     "# No story characters.": "# Сюжетных персонажей нет.",
@@ -404,6 +414,12 @@ RU_TRANSLATIONS: dict[str, str] = {
     "Close the Characters window before changing the language.": "Закройте окно «Персонажи», чтобы сменить язык.",
     "Language changed, but the preference could not be saved.": "Язык изменён, но настройку не удалось сохранить.",
     "Language changed to {language}.": "Язык изменён на {language}.",
+    "Switch to dark theme": "Переключить на тёмную тему",
+    "Switch to light theme": "Переключить на светлую тему",
+    "Close the Characters window before changing the theme.": "Закройте окно «Персонажи» перед сменой темы.",
+    "Theme changed, but the preference could not be saved.": "Тема изменена, но настройку не удалось сохранить.",
+    "Dark theme enabled": "Включена тёмная тема",
+    "Light theme enabled": "Включена светлая тема",
     # Ren'Py import window
     "IMPORT INTO REN’PY": "ИМПОРТ В REN’PY",
     "Text and branches — into .rpy": "Текст и ветки — в .rpy",

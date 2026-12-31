@@ -327,6 +327,100 @@ class StorageTestCase(unittest.TestCase):
         self.assertEqual(blocks[-1].kind, ROUTE_EXIT)
         self.assertEqual(blocks[-1].branch.name, "Сцена")
 
+    def test_open_route_keeps_reachable_branches_at_different_anchors(self) -> None:
+        first = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Начало")
+        anchor1 = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Первый выбор")
+        middle = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Между выборами")
+        anchor2 = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Второй выбор")
+        tail = self.store.add_message(ROOT_BRANCH_ID, self.bob.id, "После выбора")
+        bus = self.store.create_branch(
+            anchor1.id, "На автобусе", "#8A5A44", ending=BRANCH_JOIN
+        )
+        bus_message = self.store.add_message(bus.id, self.alice.id, "Едем на автобусе.")
+        refused = self.store.create_branch(
+            anchor2.id, "Отказалась", "#B44F70", ending=BRANCH_JOIN
+        )
+        refused_message = self.store.add_message(refused.id, self.bob.id, "Я против.")
+
+        blocks, active = self.store.visible_route(
+            refused.id, {bus.id, refused.id}
+        )
+        self.assertEqual(
+            [
+                (block.kind, block.branch.name, [message.id for message in block.messages])
+                for block in blocks
+            ],
+            [
+                (ROUTE_MESSAGES, "Основная ветка", [first.id, anchor1.id]),
+                (ROUTE_MESSAGES, "На автобусе", [bus_message.id]),
+                (ROUTE_EXIT, "На автобусе", []),
+                (ROUTE_MESSAGES, "Основная ветка", [middle.id, anchor2.id]),
+                (ROUTE_MESSAGES, "Отказалась", [refused_message.id]),
+                (ROUTE_EXIT, "Отказалась", []),
+                (ROUTE_MESSAGES, "Основная ветка", [tail.id]),
+            ],
+        )
+        self.assertEqual(active, {anchor1.id: bus.id, anchor2.id: refused.id})
+        self.assertEqual(
+            self.store.normalize_open_branches(
+                {bus.id, refused.id},
+                {branch.id for branch in self.store.branch_path(refused.id)},
+            ),
+            {bus.id, refused.id},
+        )
+
+    def test_open_route_replaces_same_anchor_and_drops_unreachable_branches(self) -> None:
+        anchor1 = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Первый выбор")
+        self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Между выборами")
+        anchor2 = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Второй выбор")
+        bus = self.store.create_branch(
+            anchor1.id, "На автобусе", "#8A5A44", ending=BRANCH_JOIN
+        )
+        bus_message = self.store.add_message(bus.id, self.alice.id, "Едем на автобусе.")
+        tea = self.store.create_branch(
+            bus_message.id, "Чай в дороге", "#B44F70", ending=BRANCH_JOIN
+        )
+        tea_message = self.store.add_message(tea.id, self.bob.id, "Чай.")
+        refused = self.store.create_branch(
+            anchor2.id, "Отказалась", "#B44F70", ending=BRANCH_JOIN
+        )
+        self.store.add_message(refused.id, self.bob.id, "Я против.")
+        agreed = self.store.create_branch(
+            anchor2.id, "Согласилась", "#2F5D50", ending=BRANCH_JOIN
+        )
+        self.store.add_message(agreed.id, self.alice.id, "Хорошо.")
+        final = self.store.create_branch(
+            anchor1.id, "Финал", "#A87427", ending=BRANCH_END
+        )
+        self.store.add_message(final.id, self.alice.id, "Конец.")
+
+        open_before = {bus.id, tea.id, refused.id}
+        agreed_path = {
+            branch.id for branch in self.store.branch_path(agreed.id)
+        }
+        self.assertEqual(
+            self.store.normalize_open_branches(open_before, agreed_path),
+            {bus.id, tea.id, agreed.id},
+        )
+        self.assertEqual(
+            self.store.normalize_open_branches(
+                {bus.id, tea.id, refused.id, agreed.id}, agreed_path
+            ),
+            {bus.id, tea.id, agreed.id},
+        )
+
+        # A branch ending the story at an earlier anchor makes later choices
+        # unreachable; they are closed when it is opened.
+        final_path = {branch.id for branch in self.store.branch_path(final.id)}
+        self.assertEqual(
+            self.store.normalize_open_branches(
+                {bus.id, tea.id, refused.id}, final_path
+            ),
+            {final.id},
+        )
+        _blocks, active = self.store.visible_route(agreed.id, {bus.id, tea.id, agreed.id})
+        self.assertEqual(active[bus_message.id], tea.id)
+
     def test_branch_tree_keeps_children_under_parent_regardless_of_creation_order(self) -> None:
         root_message = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Корень")
         first = self.store.create_branch(root_message.id, "Первая", "#3F7C85")

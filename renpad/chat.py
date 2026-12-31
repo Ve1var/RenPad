@@ -116,9 +116,9 @@ class EmptyIllustration(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing, True)
         painter.setPen(Qt.NoPen)
-        painter.setBrush(QColor("#F1E4C5"))
+        painter.setBrush(QColor(theme.GOLD_SOFT))
         painter.drawEllipse(QRectF(3, 3, 84, 84))
-        painter.setBrush(QColor("#E9F0EA"))
+        painter.setBrush(QColor(theme.mix(theme.PINE, theme.SURFACE, 0.86)))
         painter.drawEllipse(QRectF(13, 13, 64, 64))
         draw_icon(
             painter,
@@ -130,7 +130,13 @@ class EmptyIllustration(QWidget):
         painter.setPen(QPen(QColor(theme.CORAL), 1.5))
         painter.setBrush(Qt.NoBrush)
         painter.drawEllipse(QRectF(66, 13, 8, 8))
-        draw_icon(painter, "leaf", QRectF(9, 62, 19, 19), "#7B936A", stroke_width=1.8)
+        draw_icon(
+            painter,
+            "leaf",
+            QRectF(9, 62, 19, 19),
+            theme.mix(theme.PINE, theme.GOLD, 0.55),
+            stroke_width=1.8,
+        )
         painter.end()
 
 
@@ -259,10 +265,10 @@ class EmptyState(QWidget):
         painter.setBrush(QColor(31, 43, 38, 14))
         painter.drawPath(path.translated(0, 2))
         gradient = QLinearGradient(rect.topLeft(), rect.bottomRight())
-        gradient.setColorAt(0.0, QColor("#FFFDF9"))
-        gradient.setColorAt(1.0, QColor("#FBF7EF"))
+        gradient.setColorAt(0.0, QColor(theme.SURFACE))
+        gradient.setColorAt(1.0, QColor(theme.mix(theme.SURFACE, theme.BG, 0.35)))
         painter.fillPath(path, QBrush(gradient))
-        painter.setPen(QPen(QColor("#E4DACB"), 1.0))
+        painter.setPen(QPen(QColor(theme.LINE), 1.0))
         painter.setBrush(Qt.NoBrush)
         painter.drawPath(path)
         painter.end()
@@ -500,7 +506,7 @@ class MessageCommandCard(QFrame):
         path = QPainterPath()
         radius = max(8.0, rect.height() / 2.0)
         path.addRoundedRect(rect, radius, radius)
-        painter.fillPath(path, QColor("#FBEAE6"))
+        painter.fillPath(path, QColor(theme.DANGER_SOFT))
         border = QColor(theme.DANGER)
         border.setAlpha(135)
         painter.setPen(QPen(border, 1.4))
@@ -615,11 +621,13 @@ class ChatView(QWidget):
         anchor_id: Optional[str] = None,
         selected_message_id: Optional[str] = None,
         relationship_available: bool = False,
+        open_branch_ids: Optional[set[str]] = None,
     ) -> None:
         old_value = self.scroll.verticalScrollBar().value()
         self._clear()
-        current_branch = store.get_branch(current_branch_id)
-        blocks, active_children = store.visible_route(current_branch_id)
+        blocks, active_children = store.visible_route(
+            current_branch_id, open_branch_ids
+        )
         route_has_messages = any(
             block.kind == ROUTE_MESSAGES and block.messages for block in blocks
         )
@@ -650,11 +658,10 @@ class ChatView(QWidget):
                 continue
 
             if (
-                block.branch.id == current_branch.id
-                and current_branch.id != ROOT_BRANCH_ID
-                and store.message_count(current_branch.id) == 0
+                block.branch.id != ROOT_BRANCH_ID
+                and store.message_count(block.branch.id) == 0
             ):
-                hint = EmptyBranchHint(current_branch)
+                hint = EmptyBranchHint(block.branch)
                 self.empty_branch_hint = hint
                 self.content_layout.addWidget(hint)
             exit_hint = BranchExitHint(block.branch, block.parent_branch)
@@ -784,6 +791,16 @@ class ChatView(QWidget):
     def scroll_to_bottom(self) -> None:
         self._pending_scroll = ("bottom", 0, None)
         QTimer.singleShot(0, self._apply_scroll)
+
+    def scroll_to_message(self, message_id: str) -> bool:
+        """Scroll to an already rendered message without rebuilding the feed."""
+        if message_id not in self.cards:
+            return False
+        self._pending_scroll = ("anchor", 0, message_id)
+        self._apply_scroll()
+        QTimer.singleShot(0, self._apply_scroll)
+        QTimer.singleShot(35, self._apply_scroll)
+        return True
 
     def paintEvent(self, event) -> None:  # noqa: N802
         painter = QPainter(self)

@@ -226,11 +226,15 @@ class SwatchButton(QPushButton):
         else:
             inner = outer.adjusted(2.2, 2.2, -2.2, -2.2)
             if self._hovered:
-                painter.setPen(QPen(QColor(31, 43, 38, 55), 1.2))
+                hover_outline = QColor(theme.INK)
+                hover_outline.setAlpha(55)
+                painter.setPen(QPen(hover_outline, 1.2))
                 painter.setBrush(Qt.NoBrush)
                 painter.drawEllipse(outer)
-        fill = self.color if self.color else "#EAE4D9"
-        painter.setPen(QPen(QColor(31, 43, 38, 36), 1.0))
+        fill = self.color if self.color else theme.BG_DEEP
+        outline = QColor(theme.INK)
+        outline.setAlpha(36)
+        painter.setPen(QPen(outline, 1.0))
         painter.setBrush(QColor(fill))
         painter.drawEllipse(inner)
         glyph_color = theme.contrast_color(fill)
@@ -311,8 +315,8 @@ class GlyphButton(QPushButton):
             painter.setBrush(QColor(theme.tint(self.color, 0.84)))
             painter.drawRoundedRect(rect, 12, 12)
         elif self._hovered:
-            painter.setPen(QPen(QColor("#D8CFC1"), 1.0))
-            painter.setBrush(QColor("#F2EDE4"))
+            painter.setPen(QPen(QColor(theme.LINE), 1.0))
+            painter.setBrush(QColor(theme.BG_DEEP))
             painter.drawRoundedRect(rect, 12, 12)
         avatar_size = 32
         draw_avatar(
@@ -395,12 +399,12 @@ class CharacterRow(QWidget):
         painter.setRenderHint(QPainter.Antialiasing, True)
         rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
         if self._selected:
-            painter.setPen(QPen(QColor("#C9D9CD"), 1.0))
-            painter.setBrush(QColor("#E2ECE5"))
+            painter.setPen(QPen(QColor(theme.mix(theme.PINE, theme.SURFACE, 0.55)), 1.0))
+            painter.setBrush(QColor(theme.tint(theme.PINE, 0.84)))
             painter.drawRoundedRect(rect, 12, 12)
         elif self._hovered:
             painter.setPen(Qt.NoPen)
-            painter.setBrush(QColor("#EAE5DB"))
+            painter.setBrush(QColor(theme.BG_DEEP))
             painter.drawRoundedRect(rect, 12, 12)
         painter.end()
 
@@ -970,10 +974,10 @@ class CharacterDialog(QDialog):
         self._set_status(tr("Unsaved changes"), "dirty")
 
     def _set_status(self, text: str, kind: str) -> None:
-        colors = {"dirty": "#9B6B24", "saved": theme.SUCCESS, "muted": "#7B8880"}
+        colors = {"dirty": theme.GOLD, "saved": theme.SUCCESS, "muted": theme.MUTED}
         weight = "600" if kind == "saved" else "400"
         self.status_label.setStyleSheet(
-            f"color: {colors.get(kind, '#7B8880')}; font-size: 12px; font-weight: {weight};"
+            f"color: {colors.get(kind, theme.MUTED)}; font-size: 12px; font-weight: {weight};"
         )
         self.status_label.setText(text)
         self.status_label.show()
@@ -1435,7 +1439,7 @@ class BranchDialog(QDialog):
             author_label.setFont(theme.make_font(11, QFont.DemiBold))
             anchor_text = ElidedLabel(
                 shorten(self.anchor.text, 130),
-                color="#34443C",
+                color=theme.INK,
                 font=theme.make_font(13),
                 parent=preview,
             )

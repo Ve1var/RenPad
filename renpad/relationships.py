@@ -33,6 +33,7 @@ def relationship_states(
     store,
     branch_id: str,
     selected_message_id: Optional[str] = None,
+    open_branch_ids: Optional[set[str]] = None,
 ) -> list[RelationshipState]:
     """Return trust values for all story characters.
 
@@ -40,7 +41,7 @@ def relationship_states(
     to and including that message. If it is absent or not on the route, the
     whole current route is used.
     """
-    visible = store.visible_route_messages(branch_id)
+    visible = store.visible_route_messages(branch_id, open_branch_ids)
     counted = visible
     if selected_message_id:
         for index, message in enumerate(visible):

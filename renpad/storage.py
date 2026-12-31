@@ -838,70 +838,168 @@ class Store:
         return visible, active_children
 
     def visible_route(
-        self, branch_id: str
+        self,
+        branch_id: str,
+        open_branch_ids: Optional[Iterable[str]] = None,
     ) -> tuple[list[RouteBlock], dict[str, str]]:
-        """Chronological route for the open branch, including join tails.
+        """Chronological story route for the current and additionally open branches.
 
-        The route starts at the root and walks down to the selected branch.
-        When a branch ends with a join, the editor also shows the remaining
-        messages of its parent after the branch anchor. If that parent itself
-        joins, the walk continues upward. Every continuous piece of a branch
-        is returned as its own message block, so the interface can frame it in
-        the branch colour. The second return value maps message anchors to the
-        child branch that is open below them.
+        The route starts at the root. At a message anchor the open child branch
+        is entered; a joining branch returns to the parent continuation, while a
+        branch ending the story or returning to a choice stops that continuation.
+        This lets the editor keep several open branches from different anchors
+        visible when the tree and branch endings allow reaching all of them.
         """
         path = self.branch_path(branch_id)
+        preferred_ids = {branch.id for branch in path}
+        if open_branch_ids is None:
+            open_ids = {
+                branch.id for branch in path if branch.id != ROOT_BRANCH_ID
+            }
+        else:
+            valid_ids = {
+                branch.id for branch in self.branches if branch.id != ROOT_BRANCH_ID
+            }
+            open_ids = set(open_branch_ids) & valid_ids
+            open_ids.update(
+                branch.id for branch in path if branch.id != ROOT_BRANCH_ID
+            )
+        children_by_anchor: dict[str, list[Branch]] = {}
+        for branch in self.branches:
+            if branch.id in open_ids and branch.anchor_message_id is not None:
+                children_by_anchor.setdefault(branch.anchor_message_id, []).append(
+                    branch
+                )
+
         blocks: list[RouteBlock] = []
         active_children: dict[str, str] = {}
-        for index, branch in enumerate(path):
-            stop_at = (
-                path[index + 1].anchor_message_id if index + 1 < len(path) else None
-            )
-            segment = self.branch_segment(branch.id, stop_at)
-            if segment:
-                blocks.append(
-                    RouteBlock(ROUTE_MESSAGES, branch, tuple(segment))
-                )
-            if index + 1 < len(path):
-                child = path[index + 1]
-                if child.anchor_message_id is not None:
-                    active_children[child.anchor_message_id] = child.id
 
-        current = path[-1]
-        while current.id != ROOT_BRANCH_ID and current.ending == BRANCH_JOIN:
-            parent = self.get_branch(current.parent_branch_id)
-            blocks.append(
-                RouteBlock(ROUTE_EXIT, current, parent_branch=parent)
-            )
-            parent_messages = self.branch_messages(parent.id)
-            anchor_index = next(
-                (
-                    index
-                    for index, message in enumerate(parent_messages)
-                    if message.id == current.anchor_message_id
-                ),
-                None,
-            )
-            if anchor_index is not None:
-                suffix = parent_messages[anchor_index + 1 :]
-                if suffix:
-                    blocks.append(
-                        RouteBlock(ROUTE_MESSAGES, parent, tuple(suffix))
-                    )
-            current = parent
-        if current.id != ROOT_BRANCH_ID:
-            blocks.append(
-                RouteBlock(
-                    ROUTE_EXIT,
-                    current,
-                    parent_branch=self.get_branch(current.parent_branch_id),
+        def child_at(message_id: str) -> Optional[Branch]:
+            candidates = children_by_anchor.get(message_id, [])
+            if not candidates:
+                return None
+            for candidate in candidates:
+                if candidate.id in preferred_ids:
+                    return candidate
+            return candidates[0]
+
+        def add_message(branch: Branch, message: Message) -> None:
+            if (
+                blocks
+                and blocks[-1].kind == ROUTE_MESSAGES
+                and blocks[-1].branch.id == branch.id
+            ):
+                previous = blocks[-1]
+                blocks[-1] = RouteBlock(
+                    previous.kind,
+                    previous.branch,
+                    previous.messages + (message,),
+                    previous.parent_branch,
                 )
-            )
+            else:
+                blocks.append(RouteBlock(ROUTE_MESSAGES, branch, (message,)))
+
+        def walk(branch: Branch) -> bool:
+            for message in self.branch_messages(branch.id):
+                add_message(branch, message)
+                child = child_at(message.id)
+                if child is not None:
+                    active_children[message.id] = child.id
+                    if not walk(child):
+                        return False
+            if branch.id != ROOT_BRANCH_ID:
+                parent = self.get_branch(branch.parent_branch_id)
+                blocks.append(
+                    RouteBlock(ROUTE_EXIT, branch, parent_branch=parent)
+                )
+                return branch.ending == BRANCH_JOIN
+            return False
+
+        walk(self.get_branch(ROOT_BRANCH_ID))
         return blocks, active_children
 
-    def visible_route_messages(self, branch_id: str) -> list[Message]:
+    def normalize_open_branches(
+        self,
+        open_branch_ids: Iterable[str],
+        required_branch_ids: Iterable[str] = (),
+    ) -> set[str]:
+        """Keep the open set on one reachable chronology while forcing required ones.
+
+        At each message anchor only one child branch may be open. A previously
+        open branch is kept when the story route can reach it together with the
+        required branch; branches after an END/CHOICE branch are unreachable and
+        are removed from the set.
+        """
+        valid_ids = {
+            branch.id for branch in self.branches if branch.id != ROOT_BRANCH_ID
+        }
+        required = set(required_branch_ids) & valid_ids
+        candidate = (set(open_branch_ids) & valid_ids) | required
+        for branch_id in list(required):
+            for branch in self.branch_path(branch_id):
+                if branch.id != ROOT_BRANCH_ID:
+                    candidate.add(branch.id)
+
+        # Add missing ancestors of any still-open branch.
+        changed = True
+        while changed:
+            changed = False
+            for branch_id in list(candidate):
+                parent_id = self.get_branch(branch_id).parent_branch_id
+                if parent_id and parent_id != ROOT_BRANCH_ID and parent_id not in candidate:
+                    candidate.add(parent_id)
+                    changed = True
+
+        # At an anchor only one child may be open; required path wins a conflict.
+        by_anchor: dict[str, list[Branch]] = {}
+        for branch in self.branches:
+            if branch.id in candidate and branch.anchor_message_id is not None:
+                by_anchor.setdefault(branch.anchor_message_id, []).append(branch)
+        for branches in by_anchor.values():
+            if len(branches) <= 1:
+                continue
+            keeper = next(
+                (branch for branch in branches if branch.id in required),
+                branches[0],
+            )
+            for branch in branches:
+                if branch.id != keeper.id:
+                    candidate.discard(branch.id)
+
+        # Remove blockers that stop the chronology before a required branch.
+        for _attempt in range(len(candidate) + 2):
+            blocks, _active = self.visible_route(
+                ROOT_BRANCH_ID, open_branch_ids=candidate
+            )
+            visited = {block.branch.id for block in blocks}
+            if required.issubset(visited):
+                visited.discard(ROOT_BRANCH_ID)
+                return visited & candidate
+            blockers = [
+                block
+                for block in blocks
+                if block.kind == ROUTE_EXIT
+                and block.branch.id not in required
+                and block.branch.ending in (BRANCH_END, BRANCH_CHOICE)
+            ]
+            if not blockers:
+                break
+            candidate.discard(blockers[-1].branch.id)
+
+        blocks, _active = self.visible_route(
+            ROOT_BRANCH_ID, open_branch_ids=candidate
+        )
+        visited = {block.branch.id for block in blocks}
+        visited.discard(ROOT_BRANCH_ID)
+        return visited & candidate
+
+    def visible_route_messages(
+        self,
+        branch_id: str,
+        open_branch_ids: Optional[Iterable[str]] = None,
+    ) -> list[Message]:
         """All messages in the chronological route, in display order."""
-        blocks, _active = self.visible_route(branch_id)
+        blocks, _active = self.visible_route(branch_id, open_branch_ids)
         return [
             message
             for block in blocks

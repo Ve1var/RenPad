@@ -128,7 +128,7 @@ class VectorCheckBox(QWidget):
             border = QColor(
                 theme.PINE
                 if self.isEnabled() and (self._hovered or self.hasFocus())
-                else "#BFB3A3"
+                else theme.LINE
             )
             painter.setPen(QPen(border, 1.4))
             painter.setBrush(QColor(theme.SURFACE))
@@ -138,7 +138,9 @@ class VectorCheckBox(QWidget):
             painter.setBrush(Qt.NoBrush)
             painter.drawRoundedRect(box.adjusted(-2.5, -2.5, 2.5, 2.5), 8, 8)
         painter.setFont(theme.make_font(13))
-        painter.setPen(QColor(theme.INK_SOFT if self.isEnabled() else "#A9B2AC"))
+        painter.setPen(
+            QColor(theme.INK_SOFT if self.isEnabled() else theme.MUTED_LIGHT)
+        )
         painter.drawText(
             QRectF(32, 0, max(0, self.width() - 34), self.height()),
             int(Qt.AlignLeft | Qt.AlignVCenter),
@@ -553,8 +555,8 @@ class RpyExportDialog(QDialog):
             self.file_warning_label.setText(
                 tr(
                     "The story file uses relationship variables from the characters and "
-                    "relationships file. Keep renpad_relationships.rpy in the project, or "
-                    "check the second box to export it too."
+                    "relationships file. Keep the exported relationships .rpy in the "
+                    "project, or check the second box to export it too."
                 )
             )
             self.file_warning_label.show()
@@ -606,6 +608,20 @@ class RpyExportDialog(QDialog):
             return base / "renpad_story.rpy"
         return base / "renpad_relationships.rpy"
 
+    def _ask_export_target(self, title: str, default_path: Path) -> Optional[Path]:
+        filename, _selected_filter = QFileDialog.getSaveFileName(
+            self,
+            title,
+            str(default_path),
+            tr("Ren’Py script (*.rpy)"),
+        )
+        if not filename:
+            return None
+        target = Path(filename)
+        if target.suffix.lower() != ".rpy":
+            target = target.with_suffix(".rpy")
+        return target
+
     def _choose_and_export(self) -> None:
         if self._issues:
             return
@@ -613,23 +629,35 @@ class RpyExportDialog(QDialog):
         relationships_checked = self.relationships_checkbox.isChecked()
         if not (story_checked or relationships_checked):
             return
-        filename, _selected_filter = QFileDialog.getSaveFileName(
-            self,
-            tr("Save Ren’Py script"),
-            str(self._default_export_path()),
-            tr("Ren’Py script (*.rpy)"),
-        )
-        if not filename:
-            return
-        target = Path(filename)
-        if target.suffix.lower() != ".rpy":
-            target = target.with_suffix(".rpy")
-        story_path = target if story_checked else None
-        relationships_path = (
-            relationships_path_for(target)
-            if story_checked and relationships_checked
-            else target if relationships_checked else None
-        )
+        story_path: Optional[Path] = None
+        relationships_path: Optional[Path] = None
+        if story_checked:
+            story_path = self._ask_export_target(
+                tr("Save Ren’Py script"), self._default_export_path()
+            )
+            if story_path is None:
+                return
+        if relationships_checked:
+            if story_path is not None:
+                default_relationships = relationships_path_for(story_path)
+            else:
+                default_relationships = self._default_export_path()
+            relationships_path = self._ask_export_target(
+                tr("Save the relationships file"), default_relationships
+            )
+            if relationships_path is None:
+                return
+            if (
+                story_path is not None
+                and relationships_path.resolve() == story_path.resolve()
+            ):
+                self.io_error_label.setText(
+                    tr("Choose a different file for the relationships.")
+                )
+                self.io_error_label.show()
+                self.success_panel.hide()
+                self._schedule_fit_height()
+                return
         written: list[Path] = []
         result = None
         try:

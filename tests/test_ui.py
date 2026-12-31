@@ -20,6 +20,7 @@ if os.name == "nt":
     )
 
 from PyQt5.QtCore import QPoint, Qt, QTimer  # noqa: E402
+from PyQt5.QtGui import QPalette  # noqa: E402
 from PyQt5.QtTest import QTest  # noqa: E402
 from PyQt5.QtWidgets import (  # noqa: E402
     QApplication,
@@ -31,6 +32,7 @@ from PyQt5.QtWidgets import (  # noqa: E402
 )
 
 from renpad.app import create_application  # noqa: E402
+from renpad import theme  # noqa: E402
 from renpad.demo import populate_demo  # noqa: E402
 from renpad.dialogs import BranchDialog, CharacterDialog, MessageOptionsDialog  # noqa: E402
 from renpad.i18n import (  # noqa: E402
@@ -68,6 +70,7 @@ class UITestCase(unittest.TestCase):
         temp_root.mkdir(exist_ok=True)
         self.data_dir = temp_root / f"renpad-ui-{uuid.uuid4().hex[:10]}"
         self.data_dir.mkdir()
+        theme.set_theme("light")
         set_language(self.language)
         reset_missing_translations()
         self.store = Store(self.data_dir, seed_if_new=True)
@@ -264,15 +267,21 @@ class MainWindowTests(UITestCase):
         self.assertTrue(window.sidebar.items[b2.id].active)
         self.assertFalse(window.sidebar.items[b1.id].active)
 
-        # Боковой список — быстрый переход к любой ветке.
+        # Боковой список только прокручивает к ветке и не закрывает открытые.
         item = window.sidebar.items[b3.id]
         QTest.mouseClick(item, Qt.LeftButton, pos=item.rect().center())
         self.wait()
+        self.assertEqual(window.current_branch_id, b2.id)
+        self.assertIn(m2.id, window.chat.visible_ids)
+        self.assertNotIn(m3.id, window.chat.visible_ids)
+        self.assertTrue(window.sidebar.items[b2.id].active)
+        self.assertEqual(window.chat.bars[anchor.id].active_child_id, b2.id)
+        # Открыть ветку можно кнопкой под сообщением.
+        chip(b3.id).click()
+        self.wait()
         self.assertEqual(window.current_branch_id, b3.id)
         self.assertIn(m3.id, window.chat.visible_ids)
-        self.assertNotIn(m2.id, window.chat.visible_ids)
         self.assertTrue(window.sidebar.items[b3.id].active)
-        self.assertEqual(window.chat.bars[anchor.id].active_child_id, b3.id)
 
         # Новые ветки появляются в сайдбаре и под своим сообщением.
         window.select_branch(ROOT_BRANCH_ID)
@@ -333,6 +342,101 @@ class MainWindowTests(UITestCase):
         self.assertEqual(window.current_branch_id, ROOT_BRANCH_ID)
         self.assertNotIn(m2.id, window.chat.visible_ids)
         self.assertIsNone(window.chat.bars[anchor.id].active_child_id)
+
+    def test_open_branches_at_different_anchors_stay_open(self) -> None:
+        anchor1 = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Первый выбор.")
+        self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Между выборами.")
+        anchor2 = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Второй выбор.")
+        self.store.add_message(ROOT_BRANCH_ID, self.bob.id, "После выборов.")
+        bus = self.store.create_branch(
+            anchor1.id,
+            "На автобусе",
+            "#8A5A44",
+            kind=BRANCH_STORY,
+            ending=BRANCH_JOIN,
+        )
+        bus_message = self.store.add_message(bus.id, self.bob.id, "Едем на автобусе.")
+        refused = self.store.create_branch(
+            anchor2.id,
+            "Отказалась",
+            "#B44F70",
+            kind=BRANCH_STORY,
+            ending=BRANCH_JOIN,
+        )
+        refused_message = self.store.add_message(refused.id, self.bob.id, "Я против.")
+        agreed = self.store.create_branch(
+            anchor2.id,
+            "Согласилась",
+            "#2F5D50",
+            kind=BRANCH_STORY,
+            ending=BRANCH_JOIN,
+        )
+        agreed_message = self.store.add_message(agreed.id, self.bob.id, "Хорошо.")
+        window = self.show_window()
+        self.wait(110)
+
+        def chip(anchor_id: str, branch_id: str):
+            current_bar = window.chat.bars[anchor_id]
+            return next(
+                button
+                for button in current_bar.chips
+                if button.property("branchId") == branch_id
+            )
+
+        chip(anchor1.id, bus.id).click()
+        self.wait(120)
+        self.assertEqual(window.current_branch_id, bus.id)
+        self.assertIn(bus_message.id, window.chat.visible_ids)
+        self.assertEqual(window.chat.bars[anchor1.id].active_child_id, bus.id)
+
+        # A branch at a later anchor is reachable because "bus" joins the main
+        # line, so both branches remain open.
+        chip(anchor2.id, refused.id).click()
+        self.wait(120)
+        self.assertEqual(window.current_branch_id, refused.id)
+        self.assertEqual(window.open_branch_ids, {bus.id, refused.id})
+        self.assertIn(bus_message.id, window.chat.visible_ids)
+        self.assertIn(refused_message.id, window.chat.visible_ids)
+        self.assertEqual(window.chat.bars[anchor1.id].active_child_id, bus.id)
+        self.assertEqual(window.chat.bars[anchor2.id].active_child_id, refused.id)
+        self.assertEqual(
+            [frame.branch.name for frame in window.chat.route_frames],
+            [
+                "Основная ветка",
+                "На автобусе",
+                "Основная ветка",
+                "Отказалась",
+                "Основная ветка",
+            ],
+        )
+
+        # Collapsing the current branch leaves the earlier reachable branch open.
+        chip(anchor2.id, refused.id).click()
+        self.wait(100)
+        self.assertEqual(window.current_branch_id, ROOT_BRANCH_ID)
+        self.assertEqual(window.open_branch_ids, {bus.id})
+        self.assertIn(bus_message.id, window.chat.visible_ids)
+        self.assertNotIn(refused_message.id, window.chat.visible_ids)
+
+        # Reopen it, then replace only the sibling at the same anchor.
+        chip(anchor2.id, refused.id).click()
+        self.wait(100)
+        self.assertEqual(window.open_branch_ids, {bus.id, refused.id})
+        chip(anchor2.id, agreed.id).click()
+        self.wait(110)
+        self.assertEqual(window.current_branch_id, agreed.id)
+        self.assertEqual(window.open_branch_ids, {bus.id, agreed.id})
+        self.assertIn(bus_message.id, window.chat.visible_ids)
+        self.assertIn(agreed_message.id, window.chat.visible_ids)
+        self.assertNotIn(refused_message.id, window.chat.visible_ids)
+
+        # Collapsing the non-current earlier branch keeps the later one open.
+        chip(anchor1.id, bus.id).click()
+        self.wait(100)
+        self.assertEqual(window.current_branch_id, agreed.id)
+        self.assertEqual(window.open_branch_ids, {agreed.id})
+        self.assertNotIn(bus_message.id, window.chat.visible_ids)
+        self.assertIn(agreed_message.id, window.chat.visible_ids)
 
     def test_sidebar_places_nested_branches_directly_under_parent(self) -> None:
         root_message = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Главная развилка.")
@@ -787,23 +891,53 @@ class MainWindowTests(UITestCase):
                 ROOT_BRANCH_ID, self.alice.id, f"Длинное сообщение {index + 1}."
             )
         anchor = self.store.branch_messages(ROOT_BRANCH_ID)[-1]
-        branch = self.store.create_branch(
+        parent = self.store.create_branch(
             anchor.id,
             "Длинная ветка",
             "#8A5A44",
             kind=BRANCH_STORY,
             ending=BRANCH_END,
         )
-        for index in range(10):
-            self.store.add_message(branch.id, self.bob.id, f"Сообщение ветки {index + 1}.")
+        parent_messages = [
+            self.store.add_message(
+                parent.id, self.bob.id, f"Сообщение ветки {index + 1}."
+            )
+            for index in range(10)
+        ]
+        child = self.store.create_branch(
+            parent_messages[0].id,
+            "Вложенная",
+            "#B44F70",
+            kind=BRANCH_STORY,
+            ending=BRANCH_JOIN,
+        )
+        child_message = self.store.add_message(
+            child.id, self.alice.id, "Реплика вложенной ветки."
+        )
         window = self.show_window()
         self.wait(110)
-        item = window.sidebar.items[branch.id]
+        window.select_branch(child.id)
+        self.wait(120)
+        self.assertEqual(window.current_branch_id, child.id)
+        visible_before = list(window.chat.visible_ids)
+        self.assertIn(parent_messages[0].id, visible_before)
+        self.assertIn(child_message.id, visible_before)
+        self.assertEqual(
+            [frame.branch.id for frame in window.chat.route_frames].count(child.id),
+            1,
+        )
+
+        # Sidebar navigation only scrolls: both open branches stay open.
+        item = window.sidebar.items[parent.id]
         window.sidebar.scroll.ensureWidgetVisible(item, 0, 18)
         self.wait(60)
         QTest.mouseClick(item, Qt.LeftButton)
-        self.wait(170)
-        self.assertEqual(window.current_branch_id, branch.id)
+        self.wait(190)
+        self.assertEqual(window.current_branch_id, child.id)
+        self.assertEqual(window.chat.visible_ids, visible_before)
+        self.assertTrue(window.sidebar.items[child.id].active)
+        self.assertIn(child.id, [frame.branch.id for frame in window.chat.route_frames])
+
         scrollbar = window.chat.scroll.verticalScrollBar()
         self.assertGreater(scrollbar.maximum(), 0)
         top = window.chat.cards[anchor.id].mapTo(
@@ -1400,15 +1534,25 @@ class RpyExportDialogTests(UITestCase):
             dialog.relationships_preview.toPlainText(),
         )
         target = self.data_dir / "exports" / "renpad_story.rpy"
+        relationships = target.with_name("renpad_relationships.rpy")
+        calls: list[tuple[str, str]] = []
+
+        def choose_path(parent, title, directory, file_filter):
+            calls.append((title, directory))
+            return (str(target) if len(calls) == 1 else str(relationships)), "*.rpy"
+
         with patch(
             "renpad.rpy_dialog.QFileDialog.getSaveFileName",
-            return_value=(str(target), "*.rpy"),
+            side_effect=choose_path,
         ):
             dialog.save_button.click()
         self.wait(80)
-        relationships = target.with_name("renpad_relationships.rpy")
         self.assertTrue(target.exists())
         self.assertTrue(relationships.exists())
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(calls[0][0], "Сохранить сценарий Ren’Py")
+        self.assertEqual(calls[1][0], "Куда сохранять отношения")
+        self.assertEqual(Path(calls[1][1]), relationships)
         story_text = target.read_text(encoding="utf-8")
         relationships_text = relationships.read_text(encoding="utf-8")
         self.assertIn("$ renpad_trust_yuki = min(7, renpad_trust_yuki + 2)", story_text)
@@ -1420,6 +1564,68 @@ class RpyExportDialogTests(UITestCase):
         self.assertEqual(dialog.success_label.text(), "Файлы сохранены")
         self.assertEqual(list(target.parent.glob("*.tmp")), [])
 
+    def test_relationship_export_can_use_another_folder_and_name(self) -> None:
+        yuki = self.store.create_character(
+            "Юки", "yuki", "#B95474", "leaf", kind=CHARACTER_STORY, max_trust=7
+        )
+        message = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Ты молодец.")
+        self.store.set_message_options(message.id, {yuki.id: 2}, False)
+        dialog = self._dialog()
+        story_path = self.data_dir / "story" / "my_story.rpy"
+        relationships_path = self.data_dir / "relations" / "custom_trust.rpy"
+        with patch(
+            "renpad.rpy_dialog.QFileDialog.getSaveFileName",
+            side_effect=[
+                (str(story_path), "*.rpy"),
+                (str(relationships_path), "*.rpy"),
+            ],
+        ):
+            dialog.save_button.click()
+        self.wait(80)
+        self.assertTrue(story_path.exists())
+        self.assertTrue(relationships_path.exists())
+        self.assertFalse(story_path.with_name("my_relationships.rpy").exists())
+        self.assertIn("default renpad_trust_yuki = 0", relationships_path.read_text(encoding="utf-8"))
+        self.assertIn(str(story_path), dialog.success_path.text())
+        self.assertIn(str(relationships_path), dialog.success_path.text())
+        self.assertEqual(dialog.exported_path, str(story_path))
+
+    def test_cancelling_the_relationship_dialog_does_not_write_any_file(self) -> None:
+        self.store.create_character(
+            "Юки", "yuki", "#B95474", "leaf", kind=CHARACTER_STORY, max_trust=7
+        )
+        dialog = self._dialog()
+        story_path = self.data_dir / "exports" / "story.rpy"
+        with patch(
+            "renpad.rpy_dialog.QFileDialog.getSaveFileName",
+            side_effect=[(str(story_path), "*.rpy"), ("", "")],
+        ):
+            dialog.save_button.click()
+        self.wait(60)
+        self.assertFalse(story_path.exists())
+        self.assertFalse(story_path.with_name("story_relationships.rpy").exists())
+        self.assertIsNone(dialog.exported_path)
+        self.assertFalse(dialog.success_panel.isVisible())
+        self.assertFalse(dialog.io_error_label.isVisible())
+
+    def test_relationship_file_must_have_a_different_path_than_the_story(self) -> None:
+        self.store.create_character(
+            "Юки", "yuki", "#B95474", "leaf", kind=CHARACTER_STORY, max_trust=7
+        )
+        dialog = self._dialog()
+        story_path = self.data_dir / "exports" / "same.rpy"
+        with patch(
+            "renpad.rpy_dialog.QFileDialog.getSaveFileName",
+            side_effect=[(str(story_path), "*.rpy"), (str(story_path), "*.rpy")],
+        ):
+            dialog.save_button.click()
+        self.wait(60)
+        self.assertFalse(story_path.exists())
+        self.assertIsNone(dialog.exported_path)
+        self.assertTrue(dialog.io_error_label.isVisible())
+        self.assertIn("другой файл", dialog.io_error_label.text())
+        self.assertFalse(dialog.success_panel.isVisible())
+
     def test_story_only_export_warns_about_missing_relationship_file(self) -> None:
         yuki = self.store.create_character(
             "Юки", "yuki", "#B95474", "leaf", kind=CHARACTER_STORY, max_trust=7
@@ -1430,7 +1636,7 @@ class RpyExportDialogTests(UITestCase):
         dialog.relationships_checkbox.setChecked(False)
         self.wait(50)
         self.assertTrue(dialog.file_warning_label.isVisible())
-        self.assertIn("renpad_relationships.rpy", dialog.file_warning_label.text())
+        self.assertIn("экспортированный файл отношений", dialog.file_warning_label.text())
         target = self.data_dir / "exports" / "renpad_story.rpy"
         with patch(
             "renpad.rpy_dialog.QFileDialog.getSaveFileName",
@@ -1480,6 +1686,76 @@ class RpyExportDialogTests(UITestCase):
         self.assertIn("default renpad_trust_yuki = 0", target.read_text(encoding="utf-8"))
         self.assertEqual(dialog.exported_path, str(target))
         self.assertEqual(dialog.success_label.text(), "Сценарий сохранён")
+
+
+class ThemeTests(UITestCase):
+    def tearDown(self) -> None:
+        theme.set_theme("light")
+        super().tearDown()
+
+    def test_theme_button_switches_dark_and_persists_choice(self) -> None:
+        window = self.show_window()
+        self.wait(100)
+        self.assertEqual(theme.current_theme(), "light")
+        self.assertEqual(
+            window.header.theme_button.toolTip(), "Переключить на тёмную тему"
+        )
+        window.composer.set_text("Черновик, который нужно сохранить")
+        self.wait(20)
+
+        window.header.theme_button.click()
+        self.wait(220)
+
+        self.assertEqual(theme.current_theme(), "dark")
+        self.assertEqual(theme.INK, theme.DARK_COLORS["INK"])
+        self.assertEqual(theme.BG, theme.DARK_COLORS["BG"])
+        self.assertEqual(
+            QApplication.instance().palette().color(QPalette.Window).name().upper(),
+            theme.DARK_COLORS["BG"],
+        )
+        self.assertEqual(
+            window.header.theme_button.toolTip(), "Переключить на светлую тему"
+        )
+        self.assertFalse(window.header.theme_button.icon().isNull())
+        self.assertEqual(window.composer.text(), "Черновик, который нужно сохранить")
+        self.assertEqual(window.toast.label.text(), "Включена тёмная тема")
+        settings = json.loads((self.data_dir / "settings.json").read_text(encoding="utf-8"))
+        self.assertEqual(settings["theme"], "dark")
+        self.assertEqual(theme.load_theme(self.data_dir), "dark")
+
+        window.header.theme_button.click()
+        self.wait(220)
+        self.assertEqual(theme.current_theme(), "light")
+        self.assertEqual(
+            QApplication.instance().palette().color(QPalette.Window).name().upper(),
+            theme.LIGHT_COLORS["BG"],
+        )
+        self.assertEqual(
+            window.header.theme_button.toolTip(), "Переключить на тёмную тему"
+        )
+        settings = json.loads((self.data_dir / "settings.json").read_text(encoding="utf-8"))
+        self.assertEqual(settings["theme"], "light")
+        self.assertEqual(window.composer.text(), "Черновик, который нужно сохранить")
+
+    def test_theme_switch_is_blocked_while_characters_window_is_open(self) -> None:
+        window = self.show_window()
+        self.wait(90)
+        window.open_characters()
+        self.wait(140)
+        dialog = window._characters_dialog
+        self.assertIsNotNone(dialog)
+        self.assertTrue(dialog.isVisible())
+
+        window.header.theme_button.click()
+        self.wait(120)
+        self.assertEqual(theme.current_theme(), "light")
+        self.assertIn("Закройте окно «Персонажи»", window.toast.label.text())
+        dialog._dirty = False
+        dialog.close()
+        self.wait(50)
+        window.header.theme_button.click()
+        self.wait(220)
+        self.assertEqual(theme.current_theme(), "dark")
 
 
 class EnglishAndLanguageSwitchTests(UITestCase):

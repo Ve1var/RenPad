@@ -848,8 +848,8 @@ class MessageCard(QFrame):
         painter.drawPath(shadow_path)
 
         gradient = QLinearGradient(rect.topLeft(), rect.bottomRight())
-        gradient.setColorAt(0.0, QColor("#FFFFFF"))
-        gradient.setColorAt(1.0, QColor("#FDFAF4"))
+        gradient.setColorAt(0.0, QColor(theme.CARD))
+        gradient.setColorAt(1.0, QColor(theme.SURFACE))
         painter.fillPath(path, QBrush(gradient))
 
         painter.save()
@@ -1115,11 +1115,13 @@ class BranchBar(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing, True)
         # Тонкая ветвь-проводник слева, визуально связывающая сообщение с продолжениями.
-        pen = QPen(QColor(31, 43, 38, 26), 1.0)
+        guide_color = QColor(theme.INK)
+        guide_color.setAlpha(26)
+        pen = QPen(guide_color, 1.0)
         painter.setPen(pen)
         painter.drawLine(12, 0, 12, max(0, self.height() - 1))
         painter.setPen(Qt.NoPen)
-        painter.setBrush(QColor("#C7D5CB"))
+        painter.setBrush(QColor(theme.mix(theme.PINE, theme.SURFACE, 0.65)))
         painter.drawEllipse(QRectF(8.5, 6.5, 7, 7))
         icon_y = (self.CAPTION_HEIGHT - 14) / 2
         draw_icon(
@@ -1130,7 +1132,7 @@ class BranchBar(QWidget):
             stroke_width=1.8,
         )
         painter.setFont(theme.make_font(10, QFont.Bold, letter_spacing=0.75))
-        painter.setPen(QColor("#738078"))
+        painter.setPen(QColor(theme.MUTED))
         painter.drawText(
             QRectF(self.LEFT_PAD + 21, 0, self.width() - self.LEFT_PAD - 24, self.CAPTION_HEIGHT),
             int(Qt.AlignLeft | Qt.AlignVCenter),
@@ -1153,7 +1155,13 @@ class CharacterDelegate(QStyledItemDelegate):
         hovered = bool(option.state & QStyle.State_MouseOver)
         if selected or hovered:
             painter.setPen(Qt.NoPen)
-            painter.setBrush(QColor("#E7EFE8" if selected else "#F4F0E8"))
+            painter.setBrush(
+                QColor(
+                    theme.mix(theme.PINE, theme.SURFACE, 0.82)
+                    if selected
+                    else theme.BG_DEEP
+                )
+            )
             painter.drawRoundedRect(rect, 9, 9)
         if character is None:
             painter.setFont(theme.make_font(13))

@@ -100,9 +100,10 @@ class RelationshipPanel(QFrame):
         store,
         branch_id: str,
         selected_message_id: Optional[str] = None,
+        open_branch_ids: Optional[set[str]] = None,
     ) -> None:
         branch = store.get_branch(branch_id)
-        visible = store.visible_route_messages(branch_id)
+        visible = store.visible_route_messages(branch_id, open_branch_ids)
         selected = next((m for m in visible if m.id == selected_message_id), None)
         if selected is not None:
             self.point_label.setText(
@@ -123,7 +124,9 @@ class RelationshipPanel(QFrame):
         self.context_label.setText(tr("Open path: {branch}", branch=branch.name))
 
         self._clear_rows()
-        states = relationship_states(store, branch_id, selected_message_id)
+        states = relationship_states(
+            store, branch_id, selected_message_id, open_branch_ids
+        )
         self._expanded &= {state.character.id for state in states}
         if not states:
             empty = QLabel(

@@ -65,6 +65,7 @@ def create_application() -> QApplication:
     app.setOrganizationName(__author__)
     app.setApplicationVersion(__version__)
     app.setStyle("Fusion")
+    app.setPalette(theme.application_palette())
     app.setFont(theme.make_font(13))
     app.setStyleSheet(theme.APP_QSS)
     app.setWindowIcon(app_icon())
@@ -74,13 +75,13 @@ def create_application() -> QApplication:
 def main(argv: Optional[list[str]] = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    app = create_application()
-
     base_dir = (
         Path(args.data_dir).expanduser().resolve() if args.data_dir else default_data_dir()
     )
     data_dir = base_dir / "demo" if args.demo else base_dir
     set_language(load_language(data_dir))
+    theme.set_theme(theme.load_theme(data_dir))
+    app = create_application()
     first_run = not (data_dir / "data.json").exists()
     try:
         store = Store(data_dir, seed_if_new=True, recover=True)

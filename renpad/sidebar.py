@@ -351,6 +351,7 @@ class HeaderBar(QWidget):
     charactersRequested = pyqtSignal()
     importRequested = pyqtSignal()
     languageRequested = pyqtSignal(str)
+    themeRequested = pyqtSignal(str)
 
     def __init__(self, parent: Optional[QWidget] = None):
         super().__init__(parent)
@@ -408,11 +409,11 @@ class HeaderBar(QWidget):
                 padding: 6px;
             }}
             QPushButton:hover {{
-                background-color: #ECE6DB;
-                border-color: #DCD3C5;
+                background-color: {theme.LINE_SOFT};
+                border-color: {theme.LINE};
             }}
             QPushButton:pressed {{
-                background-color: #E2DACD;
+                background-color: {theme.BG_DEEP};
             }}
             """
         )
@@ -427,6 +428,22 @@ class HeaderBar(QWidget):
         self.meta_label.setFont(theme.make_font(12))
         left.addWidget(self.meta_label)
         outer.addLayout(left, 1)
+
+        dark = theme.current_theme() == "dark"
+        self.theme_button = QPushButton()
+        self.theme_button.setObjectName("themeButton")
+        self.theme_button.setIcon(
+            svg_icon("sun" if dark else "moon", theme.INK_SOFT, 16)
+        )
+        self.theme_button.setIconSize(QSize(16, 16))
+        self.theme_button.setCursor(Qt.PointingHandCursor)
+        self.theme_button.setMinimumHeight(36)
+        self.theme_button.setFocusPolicy(Qt.TabFocus)
+        self.theme_button.setToolTip(
+            tr("Switch to light theme") if dark else tr("Switch to dark theme")
+        )
+        self.theme_button.setAccessibleName(self.theme_button.toolTip())
+        self.theme_button.clicked.connect(self._toggle_theme)
 
         self.language_button = QPushButton(get_language().upper())
         self.language_button.setObjectName("languageButton")
@@ -477,6 +494,7 @@ class HeaderBar(QWidget):
 
         actions = QHBoxLayout()
         actions.setSpacing(8)
+        actions.addWidget(self.theme_button, 0, Qt.AlignVCenter)
         actions.addWidget(self.language_button, 0, Qt.AlignVCenter)
         actions.addWidget(self.characters_button, 0, Qt.AlignVCenter)
         actions.addWidget(self.import_button, 0, Qt.AlignVCenter)
@@ -486,7 +504,7 @@ class HeaderBar(QWidget):
         self.branch_id = branch.id
         self.dot.set_color(branch.color)
         self.title_label.setText(branch.name)
-        self.title_label.setTextColor(theme.readable_on(branch.color, "#F7F4ED", 5.0))
+        self.title_label.setTextColor(theme.readable_on(branch.color, theme.BG, 5.0))
         messages = plural_text(message_count, "message")
         branches = plural_text(branch_count, "branch")
         self.meta_label.setText(
@@ -496,6 +514,10 @@ class HeaderBar(QWidget):
     def _toggle_language(self) -> None:
         other = "ru" if get_language() == "en" else "en"
         self.languageRequested.emit(other)
+
+    def _toggle_theme(self) -> None:
+        target = "light" if theme.current_theme() == "dark" else "dark"
+        self.themeRequested.emit(target)
 
     def _emit_edit(self) -> None:
         if self.branch_id:

@@ -94,6 +94,34 @@ class RelationshipStateTests(unittest.TestCase):
             [self.tail.id],
         )
 
+    def test_relationship_sources_follow_multiple_open_branches(self) -> None:
+        second = self.store.create_branch(
+            self.tail.id,
+            "Вторая ветка",
+            "#3F7C85",
+            ending=BRANCH_JOIN,
+        )
+        second_message = self.store.add_message(
+            second.id, self.yuki.id, "Ещё одна реплика."
+        )
+        self.store.set_message_options(second_message.id, {self.yuki.id: 2}, False)
+        state = relationship_states(
+            self.store,
+            second.id,
+            open_branch_ids={self.cafe.id, second.id},
+        )[0]
+        self.assertEqual(state.value, 3)
+        self.assertEqual(
+            [source.message.id for source in state.counted_sources],
+            [
+                self.cafe_first.id,
+                self.cafe_last.id,
+                self.tail.id,
+                second_message.id,
+            ],
+        )
+        self.assertEqual(state.other_sources, ())
+
 
 if __name__ == "__main__":
     unittest.main()
