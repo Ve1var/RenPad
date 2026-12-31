@@ -8,6 +8,7 @@ from PyQt5.QtCore import QRectF, QSize, Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import QColor, QFont, QPainter, QPen
 from PyQt5.QtWidgets import (
     QColorDialog,
+    QCheckBox,
     QDialog,
     QFrame,
     QHBoxLayout,
@@ -29,8 +30,12 @@ from .storage import (
     BRANCH_JOIN,
     BRANCH_OPTIONAL,
     BRANCH_STORY,
+    CHARACTER_NORMAL,
+    CHARACTER_PROTAGONIST,
+    CHARACTER_STORY,
     GLYPHS,
     GLYPH_LABELS,
+    MAX_STORY_TRUST,
     ROOT_BRANCH_ID,
     StoreError,
     normalize_color,
@@ -40,6 +45,7 @@ from .widgets import (
     Avatar,
     ElidedLabel,
     FlowLayout,
+    NumberSpinBox,
     draw_avatar,
     enable_height_for_width,
 )
@@ -413,6 +419,7 @@ class CharacterDialog(QDialog):
         self._loading = True
         self._selected_color = theme.CHARACTER_PALETTE[0][1]
         self._selected_glyph = "spark"
+        self._selected_kind = CHARACTER_NORMAL
         self._swatches: list[SwatchButton] = []
         self._glyph_buttons: dict[str, GlyphButton] = {}
         self._rows: dict[str, CharacterRow] = {}
@@ -429,6 +436,10 @@ class CharacterDialog(QDialog):
 
         self.name_input.textChanged.connect(self._on_fields_changed)
         self.role_input.textChanged.connect(self._on_fields_changed)
+        self.normal_type_radio.toggled.connect(self._on_kind_changed)
+        self.protagonist_type_radio.toggled.connect(self._on_kind_changed)
+        self.story_type_radio.toggled.connect(self._on_kind_changed)
+        self.max_trust_spin.valueChanged.connect(self._on_fields_changed)
 
     # ------------------------------------------------------------------ интерфейс
     def _build_ui(self) -> None:
@@ -571,6 +582,46 @@ class CharacterDialog(QDialog):
         role_hint.setFont(theme.make_font(11))
         role_hint.setWordWrap(True)
         layout.addWidget(role_hint)
+        layout.addSpacing(8)
+
+        layout.addWidget(self._field_label(tr("CHARACTER TYPE")))
+        layout.addSpacing(4)
+        kind_row = QHBoxLayout()
+        kind_row.setSpacing(14)
+        self.normal_type_radio = QRadioButton(tr("Character"), pane)
+        self.protagonist_type_radio = QRadioButton(tr("Main hero"), pane)
+        self.story_type_radio = QRadioButton(tr("Story character"), pane)
+        for radio in (
+            self.normal_type_radio,
+            self.protagonist_type_radio,
+            self.story_type_radio,
+        ):
+            radio.setObjectName("dialogRadio")
+            radio.setCursor(Qt.PointingHandCursor)
+            kind_row.addWidget(radio)
+        kind_row.addStretch(1)
+        layout.addLayout(kind_row)
+        layout.addSpacing(3)
+        self.type_hint = QLabel("")
+        self.type_hint.setObjectName("fieldHint")
+        self.type_hint.setFont(theme.make_font(11))
+        self.type_hint.setWordWrap(True)
+        layout.addWidget(self.type_hint)
+        layout.addSpacing(8)
+
+        self.max_trust_row = QWidget(pane)
+        max_row = QHBoxLayout(self.max_trust_row)
+        max_row.setContentsMargins(0, 0, 0, 0)
+        max_row.setSpacing(10)
+        max_row.addWidget(self._field_label(tr("MAXIMUM TRUST")))
+        self.max_trust_spin = NumberSpinBox(self.max_trust_row)
+        self.max_trust_spin.setRange(1, MAX_STORY_TRUST)
+        self.max_trust_spin.setValue(7)
+        self.max_trust_spin.setFixedWidth(84)
+        self.max_trust_spin.setAccessibleName(tr("Maximum trust"))
+        max_row.addWidget(self.max_trust_spin)
+        max_row.addStretch(1)
+        layout.addWidget(self.max_trust_row)
         layout.addSpacing(8)
 
         color_header = QHBoxLayout()
@@ -761,8 +812,14 @@ class CharacterDialog(QDialog):
         self._is_new = False
         self._selected_color = character.color
         self._selected_glyph = character.glyph
+        self._selected_kind = character.kind
         self.name_input.setText(character.name)
         self.role_input.setText(character.role)
+        self.normal_type_radio.setChecked(character.kind == CHARACTER_NORMAL)
+        self.protagonist_type_radio.setChecked(character.kind == CHARACTER_PROTAGONIST)
+        self.story_type_radio.setChecked(character.kind == CHARACTER_STORY)
+        self.max_trust_spin.setValue(character.max_trust if character.kind == CHARACTER_STORY else 7)
+        self._update_kind_ui()
         self._loading = False
         self._dirty = False
         self.error_label.hide()
@@ -791,8 +848,12 @@ class CharacterDialog(QDialog):
         )
         self._selected_color = default_color
         self._selected_glyph = "spark"
+        self._selected_kind = CHARACTER_NORMAL
         self.name_input.clear()
         self.role_input.clear()
+        self.normal_type_radio.setChecked(True)
+        self.max_trust_spin.setValue(7)
+        self._update_kind_ui()
         self._loading = False
         self._dirty = False
         self.error_label.hide()
@@ -850,6 +911,42 @@ class CharacterDialog(QDialog):
         self.preview_name.setText(name)
         self.preview_role.setText(role)
         self.sample_avatar.set_character(self._selected_color, self._selected_glyph)
+
+    def _current_kind(self) -> str:
+        if self.protagonist_type_radio.isChecked():
+            return CHARACTER_PROTAGONIST
+        if self.story_type_radio.isChecked():
+            return CHARACTER_STORY
+        return CHARACTER_NORMAL
+
+    def _update_kind_ui(self) -> None:
+        kind = self._current_kind()
+        self.max_trust_row.setVisible(kind == CHARACTER_STORY)
+        if kind == CHARACTER_PROTAGONIST:
+            self.type_hint.setText(
+                tr(
+                    "The player's character. This name is only a placeholder for the editor; "
+                    "the player enters the real name at the marked message in the game."
+                )
+            )
+        elif kind == CHARACTER_STORY:
+            self.type_hint.setText(
+                tr(
+                    "A story character. Relationship effects and branch conditions can use "
+                    "his or her trust level."
+                )
+            )
+        else:
+            self.type_hint.setText(
+                tr("Narrator, background character or another ordinary speaking role.")
+            )
+
+    def _on_kind_changed(self, *args) -> None:
+        if self._loading:
+            return
+        self._selected_kind = self._current_kind()
+        self._update_kind_ui()
+        self._mark_dirty()
 
     def _on_fields_changed(self, *args) -> None:
         if self._loading:
@@ -940,15 +1037,28 @@ class CharacterDialog(QDialog):
     def _save_clicked(self) -> None:
         name = self.name_input.text()
         role = self.role_input.text()
+        kind = self._current_kind()
+        max_trust = self.max_trust_spin.value() if kind == CHARACTER_STORY else None
         try:
             if self._editing_id is None:
                 created = self.store.create_character(
-                    name, role, self._selected_color, self._selected_glyph
+                    name,
+                    role,
+                    self._selected_color,
+                    self._selected_glyph,
+                    kind=kind,
+                    max_trust=max_trust,
                 )
                 self._editing_id = created.id
             else:
                 self.store.update_character(
-                    self._editing_id, name, role, self._selected_color, self._selected_glyph
+                    self._editing_id,
+                    name,
+                    role,
+                    self._selected_color,
+                    self._selected_glyph,
+                    kind=kind,
+                    max_trust=max_trust,
                 )
         except StoreError as exc:
             self.error_label.setText(str(exc))
@@ -980,13 +1090,33 @@ class CharacterDialog(QDialog):
         character = self.store.find_character(self._editing_id)
         if character is None:
             return
+        effects, conditions = self.store.character_reference_counts(character.id)
+        prompt_count = (
+            sum(1 for message in self.store.messages if message.prompt_player_name)
+            if character.kind == CHARACTER_PROTAGONIST
+            else 0
+        )
+        warning = ""
+        if effects or conditions:
+            warning = tr(
+                " Relationship effects ({effects}) and branch conditions ({conditions}) that use "
+                "this character will be removed.",
+                effects=effects,
+                conditions=conditions,
+            )
+        if prompt_count:
+            warning += tr(
+                " The player-name prompt will be removed from {count} message(s).",
+                count=prompt_count,
+            )
         confirmed = ChoiceDialog.ask(
             self,
             tr("Delete character?"),
             tr(
                 "“{name}” will disappear from the list. Messages will remain in the "
-                "conversation with the saved name and color of the author.",
+                "conversation with the saved name and color of the author.{warning}",
                 name=character.name,
+                warning=warning,
             ),
             confirm_text=tr("Delete"),
             cancel_text=tr("Cancel"),
@@ -1038,6 +1168,149 @@ class CharacterDialog(QDialog):
             return
         self._dirty = False
         event.accept()
+
+
+class MessageOptionsDialog(QDialog):
+    """Relationship effects for one message."""
+
+    def __init__(self, store, message_id: str, parent: Optional[QWidget] = None):
+        super().__init__(parent)
+        self.store = store
+        self.message = store.get_message(message_id)
+        self._spins: dict[str, NumberSpinBox] = {}
+        self.setObjectName("messageOptionsDialog")
+        self.setWindowTitle(tr("Relationships — RenPad"))
+        self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
+        self.setModal(True)
+        self.setFixedWidth(520)
+        self._build_ui()
+
+    def _build_ui(self) -> None:
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(26, 22, 26, 20)
+        layout.setSpacing(0)
+        caption = QLabel(tr("MESSAGE ACTIONS"))
+        caption.setObjectName("sectionCaption")
+        caption.setFont(theme.make_font(10, QFont.Bold, letter_spacing=1.1))
+        layout.addWidget(caption)
+        layout.addSpacing(4)
+        title = QLabel(tr("Relationships"))
+        title.setObjectName("dialogTitle")
+        title.setFont(theme.make_font(25, QFont.Bold, serif=True))
+        title.setWordWrap(True)
+        layout.addWidget(title)
+        layout.addSpacing(3)
+        snippet = QLabel(
+            tr("Message: “{message}”", message=shorten(self.message.text, 130))
+        )
+        snippet.setObjectName("dialogSubtitle")
+        snippet.setFont(theme.make_font(12))
+        snippet.setWordWrap(True)
+        layout.addWidget(snippet)
+        layout.addSpacing(12)
+
+        stories = self.store.story_characters()
+        layout.addWidget(self._field_label(tr("RELATIONSHIP EFFECTS")))
+        layout.addSpacing(4)
+        if stories:
+            hint = QLabel(tr("Add points after this message. 0 means no change."))
+            hint.setObjectName("fieldHint")
+            hint.setFont(theme.make_font(11))
+            hint.setWordWrap(True)
+            layout.addWidget(hint)
+            layout.addSpacing(7)
+            current = {
+                effect["character_id"]: effect["amount"] for effect in self.message.effects
+            }
+            for character in stories:
+                row = QHBoxLayout()
+                row.setSpacing(8)
+                name = QLabel(character.name)
+                name.setFont(theme.make_font(13, QFont.DemiBold))
+                name.setStyleSheet(f"color: {theme.INK}; background: transparent;")
+                row.addWidget(name)
+                row.addStretch(1)
+                spin = NumberSpinBox()
+                spin.setRange(0, character.max_trust)
+                spin.setValue(current.get(character.id, 0))
+                spin.setFixedWidth(76)
+                spin.setAccessibleName(
+                    tr("Relationship increase for {name}", name=character.name)
+                )
+                row.addWidget(spin)
+                limit = QLabel(f"/ {character.max_trust}")
+                limit.setObjectName("fieldHint")
+                limit.setFont(theme.make_font(11))
+                row.addWidget(limit)
+                layout.addLayout(row)
+                layout.addSpacing(4)
+                self._spins[character.id] = spin
+        else:
+            empty = QLabel(tr("No story characters yet. Create one to add relationship effects."))
+            empty.setObjectName("fieldHint")
+            empty.setFont(theme.make_font(11))
+            empty.setWordWrap(True)
+            layout.addWidget(empty)
+            layout.addSpacing(6)
+
+        layout.addSpacing(10)
+
+        self.error_label = QLabel("")
+        self.error_label.setObjectName("errorLabel")
+        self.error_label.setFont(theme.make_font(12))
+        self.error_label.setWordWrap(True)
+        self.error_label.hide()
+        layout.addWidget(self.error_label)
+        layout.addSpacing(8)
+
+        footer = QHBoxLayout()
+        footer.setSpacing(8)
+        footer.addStretch(1)
+        cancel = QPushButton(tr("Cancel"))
+        cancel.setObjectName("secondaryButton")
+        cancel.setCursor(Qt.PointingHandCursor)
+        cancel.setMinimumHeight(40)
+        cancel.setAutoDefault(False)
+        cancel.clicked.connect(self.reject)
+        footer.addWidget(cancel)
+        save = QPushButton(tr("Save"))
+        save.setObjectName("primaryButton")
+        save.setCursor(Qt.PointingHandCursor)
+        save.setMinimumHeight(40)
+        save.setDefault(True)
+        save.clicked.connect(self._save)
+        footer.addWidget(save)
+        layout.addLayout(footer)
+
+    @staticmethod
+    def _field_label(text: str) -> QLabel:
+        label = QLabel(text)
+        label.setObjectName("fieldLabel")
+        label.setFont(theme.make_font(10, QFont.Bold, letter_spacing=1.0))
+        return label
+
+    def _save(self) -> None:
+        effects = {
+            character_id: spin.value()
+            for character_id, spin in self._spins.items()
+            if spin.value() > 0
+        }
+        # The name prompt is a separate message command. Saving relationship
+        # effects must not change it.
+        prompt = self.message.prompt_player_name
+        try:
+            self.store.set_message_options(self.message.id, effects, prompt)
+        except StoreError as exc:
+            self.error_label.setText(str(exc))
+            self.error_label.show()
+            return
+        except OSError:
+            self.error_label.setText(
+                tr("Could not save data to disk. Check access to the data folder.")
+            )
+            self.error_label.show()
+            return
+        self.accept()
 
 
 # --------------------------------------------------------------------------- окно ветки
@@ -1235,6 +1508,7 @@ class BranchDialog(QDialog):
 
         if not (self.mode == "edit" and self.branch_id == ROOT_BRANCH_ID):
             self._build_branch_mode_ui(layout)
+            self._build_conditions_ui(layout)
 
         self.error_label = QLabel("")
         self.error_label.setObjectName("errorLabel")
@@ -1365,6 +1639,81 @@ class BranchDialog(QDialog):
         ending = BRANCH_JOIN if self.story_join_radio.isChecked() else BRANCH_END
         return BRANCH_STORY, ending
 
+    def _build_conditions_ui(self, layout: QVBoxLayout) -> None:
+        stories = self.store.story_characters()
+        layout.addWidget(self._field_label(tr("BRANCH AVAILABILITY")))
+        layout.addSpacing(4)
+        hint = QLabel(
+            tr("The branch is available only when all checked requirements are met.")
+        )
+        hint.setObjectName("fieldHint")
+        hint.setFont(theme.make_font(11))
+        hint.setWordWrap(True)
+        layout.addWidget(hint)
+        layout.addSpacing(5)
+        if not stories:
+            empty = QLabel(tr("Add story characters to set relationship requirements."))
+            empty.setObjectName("fieldHint")
+            empty.setFont(theme.make_font(11))
+            empty.setWordWrap(True)
+            layout.addWidget(empty)
+            layout.addSpacing(6)
+            return
+        selected = {
+            condition["character_id"]: condition["min_trust"]
+            for condition in (self.branch.conditions if self.branch is not None else [])
+        }
+        scroll = QScrollArea(self)
+        scroll.setObjectName("branchConditionsScroll")
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        scroll.setAttribute(Qt.WA_TranslucentBackground, True)
+        scroll.viewport().setAutoFillBackground(False)
+        scroll.setFixedHeight(100)
+        scroll.setStyleSheet(
+            "QScrollArea#branchConditionsScroll { background: transparent; border: none; }"
+            "QScrollArea#branchConditionsScroll > QWidget > QWidget { background: transparent; }"
+        )
+        container = QWidget()
+        container.setAttribute(Qt.WA_TranslucentBackground, True)
+        container.setAutoFillBackground(False)
+        rows = QVBoxLayout(container)
+        rows.setContentsMargins(0, 0, 2, 0)
+        rows.setSpacing(4)
+        self.condition_rows: list[tuple[object, QCheckBox, NumberSpinBox]] = []
+        for character in stories:
+            row = QHBoxLayout()
+            row.setSpacing(7)
+            checkbox = QCheckBox(character.name)
+            checkbox.setObjectName("dialogCheck")
+            checkbox.setCursor(Qt.PointingHandCursor)
+            spin = NumberSpinBox()
+            spin.setRange(1, character.max_trust)
+            spin.setValue(max(1, selected.get(character.id, 1)))
+            spin.setFixedWidth(72)
+            spin.setEnabled(character.id in selected)
+            checkbox.setChecked(character.id in selected)
+            checkbox.toggled.connect(spin.setEnabled)
+            row.addWidget(checkbox)
+            row.addStretch(1)
+            row.addWidget(QLabel(tr("at least")))
+            row.addWidget(spin)
+            rows.addLayout(row)
+            self.condition_rows.append((character, checkbox, spin))
+        rows.addStretch(1)
+        scroll.setWidget(container)
+        layout.addWidget(scroll)
+        layout.addSpacing(6)
+
+    def _selected_conditions(self) -> dict[str, int]:
+        conditions: dict[str, int] = {}
+        for character, checkbox, spin in getattr(self, "condition_rows", []):
+            if checkbox.isChecked():
+                conditions[character.id] = spin.value()
+        return conditions
+
     @staticmethod
     def _field_label(text: str) -> QLabel:
         label = QLabel(text)
@@ -1419,6 +1768,7 @@ class BranchDialog(QDialog):
                     self._selected_color,
                     kind=kind,
                     ending=ending,
+                    conditions=self._selected_conditions(),
                 )
             else:
                 assert self.branch_id is not None
@@ -1434,6 +1784,7 @@ class BranchDialog(QDialog):
                         color=self._selected_color,
                         kind=kind,
                         ending=ending,
+                        conditions=self._selected_conditions(),
                     )
             self.result_branch_id = branch.id
         except StoreError as exc:

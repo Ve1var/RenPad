@@ -2,7 +2,7 @@
 """Create the GitHub release ZIP with standard forward-slash paths.
 
 Usage:
-    python tools/make_release_zip.py release/RenPad release/RenPad-1.1.2-windows-x64.zip
+    python tools/make_release_zip.py release/RenPad release/RenPad-1.2.0-windows-x64.zip
 
 The source folder becomes the single top-level folder inside the archive.
 Only files are stored; the destination is written atomically and must not be

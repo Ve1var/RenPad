@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 from typing import Iterable, Optional
 
 from PyQt5.QtCore import (
@@ -28,6 +29,7 @@ from PyQt5.QtGui import (
     QTextCursor,
 )
 from PyQt5.QtWidgets import (
+    QAbstractSpinBox,
     QApplication,
     QComboBox,
     QFrame,
@@ -37,6 +39,7 @@ from PyQt5.QtWidgets import (
     QLayout,
     QPushButton,
     QSizePolicy,
+    QSpinBox,
     QStyle,
     QStyledItemDelegate,
     QTextEdit,
@@ -152,6 +155,112 @@ class ColorDot(QWidget):
         painter.setBrush(QColor(self._color))
         painter.drawEllipse(inner)
         painter.end()
+
+
+class NumberSpinBox(QFrame):
+    """Compact numeric field with explicit vector up/down buttons.
+
+    Native spin-box subcontrols depend on the platform style and can become
+    invisible under the app stylesheet. This composite keeps a real
+    ``QSpinBox`` for editing and keyboard input, but draws its own two arrow
+    buttons so they look the same on every system.
+    """
+
+    valueChanged = pyqtSignal(int)
+
+    def __init__(self, parent: Optional[QWidget] = None):
+        super().__init__(parent)
+        self.setObjectName("numberSpin")
+        self.setFrameShape(QFrame.NoFrame)
+        self.setAttribute(Qt.WA_StyledBackground, True)
+        self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        self.setFixedHeight(36)
+        self.setMinimumWidth(72)
+
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(4, 2, 3, 2)
+        layout.setSpacing(2)
+
+        self.spin = QSpinBox(self)
+        self.spin.setObjectName("numberSpinInput")
+        self.spin.setButtonSymbols(QAbstractSpinBox.NoButtons)
+        self.spin.setAlignment(Qt.AlignCenter)
+        self.spin.setFixedHeight(30)
+        self.spin.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        layout.addWidget(self.spin, 1)
+        self.setFocusProxy(self.spin)
+
+        buttons = QVBoxLayout()
+        buttons.setContentsMargins(0, 0, 0, 0)
+        buttons.setSpacing(1)
+        self.up_button = self._step_button("chevron-up", tr("Increase value"), 1)
+        self.down_button = self._step_button(
+            "chevron-down", tr("Decrease value"), -1
+        )
+        buttons.addWidget(self.up_button)
+        buttons.addWidget(self.down_button)
+        layout.addLayout(buttons)
+
+        self.spin.valueChanged.connect(self._on_value_changed)
+        self.spin.installEventFilter(self)
+        self._sync_buttons()
+
+    def _step_button(self, icon_name: str, label: str, step: int) -> QPushButton:
+        button = QPushButton(self)
+        button.setObjectName("spinStepButton")
+        button.setFixedSize(22, 15)
+        button.setIcon(svg_icon(icon_name, theme.INK_SOFT, 12))
+        button.setIconSize(QSize(12, 12))
+        button.setCursor(Qt.PointingHandCursor)
+        button.setFocusPolicy(Qt.TabFocus)
+        button.setToolTip(label)
+        button.setAccessibleName(label)
+        button.clicked.connect(
+            lambda _checked=False, amount=step: self.spin.stepBy(amount)
+        )
+        return button
+
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802
+        if watched is self.spin and event.type() in (
+            QEvent.FocusIn,
+            QEvent.FocusOut,
+        ):
+            self.setProperty("focused", event.type() == QEvent.FocusIn)
+            self.style().unpolish(self)
+            self.style().polish(self)
+            self.update()
+        return super().eventFilter(watched, event)
+
+    def _on_value_changed(self, value: int) -> None:
+        self._sync_buttons()
+        self.valueChanged.emit(value)
+
+    def _sync_buttons(self) -> None:
+        self.up_button.setEnabled(self.spin.value() < self.spin.maximum())
+        self.down_button.setEnabled(self.spin.value() > self.spin.minimum())
+
+    def value(self) -> int:
+        return self.spin.value()
+
+    def setValue(self, value: int) -> None:  # noqa: N802
+        self.spin.setValue(value)
+
+    def minimum(self) -> int:
+        return self.spin.minimum()
+
+    def maximum(self) -> int:
+        return self.spin.maximum()
+
+    def setRange(self, minimum: int, maximum: int) -> None:  # noqa: N802
+        self.spin.setRange(minimum, maximum)
+        self._sync_buttons()
+
+    def setAccessibleName(self, name: str) -> None:  # noqa: N802
+        super().setAccessibleName(name)
+        self.spin.setAccessibleName(name)
+
+    def stepBy(self, steps: int) -> None:  # noqa: N802
+        self.spin.stepBy(steps)
 
 
 class VectorIcon(QWidget):
@@ -463,13 +572,27 @@ class MessageCard(QFrame):
     saveEditRequested = pyqtSignal(str, str)
     branchRequested = pyqtSignal(str)
     deleteRequested = pyqtSignal(str)
+    selectionRequested = pyqtSignal(str)
+    relationshipRequested = pyqtSignal(str)
     collapseRequested = pyqtSignal(str)
 
-    def __init__(self, message, *, collapsible: bool = False, parent: Optional[QWidget] = None):
+    def __init__(
+        self,
+        message,
+        *,
+        collapsible: bool = False,
+        selected: bool = False,
+        relationship_available: bool = False,
+        effect_summaries: Iterable[tuple[str, int, str]] = (),
+        parent: Optional[QWidget] = None,
+    ):
         super().__init__(parent)
         self.message = message
         self.message_id = message.id
         self.collapsible = collapsible
+        self._selected = selected
+        self._relationship_available = relationship_available
+        self.effect_summaries = tuple(effect_summaries)
         self._editing = False
         self._hovered = False
         self._press_pos: Optional[QPoint] = None
@@ -517,7 +640,37 @@ class MessageCard(QFrame):
         self.time_label.setFont(theme.make_font(11))
         self.time_label.setStyleSheet(f"color: {theme.MUTED_LIGHT}; background: transparent;")
         self.time_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        header.addWidget(self.time_label, 0, Qt.AlignTop)
+        right_column = QVBoxLayout()
+        right_column.setSpacing(2)
+        right_column.setContentsMargins(0, 1, 0, 0)
+        right_column.addWidget(self.time_label, 0, Qt.AlignRight)
+        self.effect_label = QLabel("")
+        self.effect_label.setObjectName("messageEffectBadge")
+        self.effect_label.setFont(theme.make_font(11, QFont.DemiBold))
+        self.effect_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self.effect_label.setTextFormat(Qt.RichText)
+        self.effect_label.setStyleSheet(
+            f"color: {theme.DANGER}; background: transparent;"
+        )
+        self.effect_label.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        if self.effect_summaries:
+            plain = " · ".join(
+                f"{name} +{amount}" for name, amount, _color in self.effect_summaries
+            )
+            colored_parts = []
+            for name, amount, color in self.effect_summaries:
+                readable = theme.mix(color, theme.INK, 0.25)
+                colored_parts.append(
+                    f'<span style="color:{readable};">'
+                    f"{html.escape(name)} +{amount}</span>"
+                )
+            self.effect_label.setText(" · ".join(colored_parts))
+            description = tr("Relationship changes: {effects}", effects=plain)
+            self.effect_label.setToolTip(description)
+            self.effect_label.setAccessibleName(description)
+        self.effect_label.setVisible(bool(self.effect_summaries))
+        right_column.addWidget(self.effect_label, 0, Qt.AlignRight)
+        header.addLayout(right_column)
         self.root_layout.addLayout(header)
 
         self.text_label = QLabel(self.message.text)
@@ -564,6 +717,15 @@ class MessageCard(QFrame):
         self.copy_button = _card_action(tr("Copy"), "copy", theme.INK_SOFT, parent=self.normal_actions)
         self.copy_button.setObjectName("cardAction")
         self.edit_button = _card_action(tr("Edit"), "edit", theme.INK_SOFT, parent=self.normal_actions)
+        self.relationship_button = QPushButton(self.normal_actions)
+        self.relationship_button.setObjectName("relationButton")
+        self.relationship_button.setIcon(svg_icon("heart", theme.DANGER, 15))
+        self.relationship_button.setIconSize(QSize(15, 15))
+        self.relationship_button.setFixedSize(30, 28)
+        self.relationship_button.setCursor(Qt.PointingHandCursor)
+        self.relationship_button.setToolTip(tr("Relationships"))
+        self.relationship_button.setAccessibleName(tr("Relationships"))
+        self.relationship_button.setVisible(False)
         self.delete_button = _card_action(
             tr("Delete"),
             "trash",
@@ -576,10 +738,14 @@ class MessageCard(QFrame):
         )
         self.copy_button.clicked.connect(self._copy_text)
         self.edit_button.clicked.connect(self._begin_edit)
+        self.relationship_button.clicked.connect(
+            lambda: self.relationshipRequested.emit(self.message_id)
+        )
         self.delete_button.clicked.connect(self._request_delete)
         self.branch_button.clicked.connect(lambda: self.branchRequested.emit(self.message_id))
         normal_layout.addWidget(self.copy_button)
         normal_layout.addWidget(self.edit_button)
+        normal_layout.addWidget(self.relationship_button)
         normal_layout.addWidget(self.delete_button)
         normal_layout.addWidget(self.branch_button)
         footer.addWidget(self.normal_actions)
@@ -610,6 +776,9 @@ class MessageCard(QFrame):
         self._copy_timer = QTimer(self)
         self._copy_timer.setSingleShot(True)
         self._copy_timer.timeout.connect(self._reset_copy_button)
+        self.relationship_button.setVisible(
+            self._selected and self._relationship_available
+        )
 
     def _install_click_watch(self) -> None:
         for widget in (
@@ -633,18 +802,26 @@ class MessageCard(QFrame):
         elif event_type == QEvent.MouseButtonRelease and event.button() == Qt.LeftButton:
             if self._press_pos is not None and watched is self._press_obj:
                 if (event.pos() - self._press_pos).manhattanLength() <= 5:
-                    if self.collapsible:
-                        QTimer.singleShot(0, self._maybe_collapse_after_click)
+                    QTimer.singleShot(0, self._handle_card_click)
             self._press_pos = None
             self._press_obj = None
         return super().eventFilter(watched, event)
 
-    def _maybe_collapse_after_click(self) -> None:
-        if self._editing or not self.collapsible:
+    def _handle_card_click(self) -> None:
+        if self._editing:
             return
         if self.text_label.selectedText():
             return
-        self.collapseRequested.emit(self.message_id)
+        self.selectionRequested.emit(self.message_id)
+        if self.collapsible:
+            self.collapseRequested.emit(self.message_id)
+
+    def set_selected(self, selected: bool) -> None:
+        self._selected = bool(selected)
+        self.relationship_button.setVisible(
+            self._selected and self._relationship_available
+        )
+        self.update()
 
     def enterEvent(self, event) -> None:  # noqa: N802
         self._hovered = True
@@ -681,7 +858,9 @@ class MessageCard(QFrame):
         painter.restore()
 
         border = QColor(self.author_color)
-        if self.collapsible:
+        if self._selected:
+            border.setAlpha(190)
+        elif self.collapsible:
             border.setAlpha(120 if self._hovered else 55)
         else:
             border.setAlpha(34)
@@ -762,8 +941,9 @@ class BranchBar(QWidget):
     """Ряд кнопок-веток под сообщением-развилкой.
 
     Кнопок ровно столько, сколько веток создано после этого сообщения.
-    Раскрытая ветка подсвечена заливкой своего цвета; остальные — светлым
-    оттенком. При нехватке ширины кнопки переносятся на следующую строку.
+    Раскрытая ветка подсвечена заливкой своего цвета и сворачивается
+    повторным нажатием; остальные — светлым оттенком. При нехватке ширины
+    кнопки переносятся на следующую строку.
     """
 
     branchClicked = pyqtSignal(str)
@@ -810,7 +990,7 @@ class BranchBar(QWidget):
             button.setFocusPolicy(Qt.TabFocus)
             button.setToolTip(
                 tr(
-                    "The “{name}” branch is already open. Click the message to hide it.",
+                    "The “{name}” branch is open. Click the button to hide it.",
                     name=branch.name,
                 )
                 if active
@@ -1132,6 +1312,7 @@ __all__ = [
     "InlineMessageEdit",
     "LogoMark",
     "MessageCard",
+    "NumberSpinBox",
     "Toast",
     "VectorIcon",
     "avatar_pixmap",

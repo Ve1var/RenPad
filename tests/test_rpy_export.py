@@ -13,9 +13,12 @@ if str(ROOT) not in sys.path:
 
 from renpad.rpy_export import (  # noqa: E402
     RpyExportError,
+    build_relationships_rpy,
     build_rpy,
     escape_renpy_text,
     export_stats,
+    relationships_path_for,
+    trust_variable,
     validate_export,
     write_rpy,
 )
@@ -25,6 +28,8 @@ from renpad.storage import (  # noqa: E402
     BRANCH_JOIN,
     BRANCH_OPTIONAL,
     BRANCH_STORY,
+    CHARACTER_PROTAGONIST,
+    CHARACTER_STORY,
     ROOT_BRANCH_ID,
     Store,
     ValidationError,
@@ -92,6 +97,7 @@ class RpyExportTestCase(unittest.TestCase):
         self.assertTrue(body.rstrip().endswith("return"))
         self.assertNotIn("    menu:", text)
         self.assertNotIn("Продолжить", text)
+        self.assertNotIn("config.menu_include_disabled", text)
         self.assertLess(text.index(first.text), text.index("return"))
         self._assert_script_is_consistent(text)
 
@@ -441,6 +447,146 @@ class RpyExportTestCase(unittest.TestCase):
         self.assertTrue(text.rstrip().endswith("return"))
         self.assertIn("label renpad_root_after_4:\n    mayak \"Конец основной истории.\"", text)
         self._assert_script_is_consistent(text)
+
+    def test_protagonist_dynamic_name_and_name_prompt(self) -> None:
+        hero = self.store.create_character(
+            "ГГ", "hero", "#A63E56", "spark", kind=CHARACTER_PROTAGONIST
+        )
+        ask = self.store.add_message(ROOT_BRANCH_ID, self.iskra.id, "Как тебя зовут?")
+        self.store.set_message_options(ask.id, {}, True)
+        self.store.add_message(ROOT_BRANCH_ID, hero.id, "Привет, я герой.")
+        text = build_rpy(self.store)
+        self.assertIn('default renpad_player_name = "ГГ"', text)
+        self.assertIn(
+            'define hero = Character("[renpad_player_name]", who_color="#A63E56")', text
+        )
+        self.assertIn(
+            '$ renpad_player_name = renpy.input("Введите имя", default="ГГ", '
+            'length=24, exclude="[]{}").strip() or "ГГ"',
+            text,
+        )
+        self.assertIn('    hero "Привет, я герой."', text)
+        self.assertLess(text.index('"Как тебя зовут?"'), text.index("renpy.input"))
+        self.assertLess(text.index("renpy.input"), text.index('hero "Привет, я герой."'))
+        self._assert_script_is_consistent(text)
+
+    def test_message_effects_and_conditional_story_branches_use_runtime_variables(self) -> None:
+        yuki = self.store.create_character(
+            "Юки", "yuki", "#B95474", "leaf", kind=CHARACTER_STORY, max_trust=7
+        )
+        kit = self.store.create_character(
+            "Кит", "kit", "#A63E56", "spark", kind=CHARACTER_STORY, max_trust=5
+        )
+        first = self.store.add_message(ROOT_BRANCH_ID, self.iskra.id, "Ты молодец.")
+        self.store.set_message_options(first.id, {yuki.id: 1}, False)
+        anchor = self.store.add_message(ROOT_BRANCH_ID, self.iskra.id, "Куда пойдём?")
+        self.store.add_message(ROOT_BRANCH_ID, self.mayak.id, "Дальше.")
+        cafe = self.store.create_branch(
+            anchor.id,
+            "Кафе",
+            "#8A5A44",
+            ending=BRANCH_JOIN,
+            conditions={yuki.id: 4},
+        )
+        home = self.store.create_branch(
+            anchor.id,
+            "Домой",
+            "#2F5D50",
+            ending=BRANCH_JOIN,
+            conditions={kit.id: 2},
+        )
+        self.store.add_message(cafe.id, yuki.id, "Кафе!")
+        self.store.add_message(home.id, kit.id, "Домой!")
+        text = build_rpy(self.store)
+        effect = "$ renpad_trust_yuki = min(7, renpad_trust_yuki + 1)"
+        self.assertIn(effect, text)
+        self.assertIn(
+            "# Варианты, закрытые отношениями, остаются видимыми, но отключёнными.",
+            text,
+        )
+        self.assertIn("define config.menu_include_disabled = True", text)
+        self.assertLess(
+            text.index("define config.menu_include_disabled = True"),
+            text.index("label start:"),
+        )
+        self.assertIn('        "Кафе" if renpad_trust_yuki >= 4:', text)
+        self.assertIn('        "Домой" if renpad_trust_kit >= 2:', text)
+        self.assertIn(
+            '        "Продолжить" if not ((renpad_trust_yuki >= 4) or '
+            "(renpad_trust_kit >= 2)):",
+            text,
+        )
+        self.assertLess(text.index(effect), text.index("    menu:"))
+        self._assert_script_is_consistent(text)
+
+    def test_zero_minimum_condition_does_not_enable_disabled_menu_setting(self) -> None:
+        yuki = self.store.create_character(
+            "Юки", "yuki", "#B95474", "leaf", kind=CHARACTER_STORY, max_trust=7
+        )
+        anchor = self.store.add_message(ROOT_BRANCH_ID, self.iskra.id, "Выбор.")
+        branch = self.store.create_branch(
+            anchor.id,
+            "Кафе",
+            "#8A5A44",
+            kind=BRANCH_OPTIONAL,
+            ending=BRANCH_JOIN,
+            conditions={yuki.id: 0},
+        )
+        self.store.add_message(branch.id, self.iskra.id, "Кафе.")
+        text = build_rpy(self.store)
+        self.assertNotIn("config.menu_include_disabled", text)
+        self.assertIn('        "Кафе":', text)
+        self._assert_script_is_consistent(text)
+
+    def test_optional_gated_scene_keeps_unconditional_continue(self) -> None:
+        yuki = self.store.create_character(
+            "Юки", "yuki", "#B95474", "leaf", kind=CHARACTER_STORY, max_trust=7
+        )
+        anchor = self.store.add_message(ROOT_BRANCH_ID, self.iskra.id, "Выбор.")
+        self.store.add_message(ROOT_BRANCH_ID, self.mayak.id, "Дальше.")
+        branch = self.store.create_branch(
+            anchor.id,
+            "Кафе",
+            "#8A5A44",
+            kind=BRANCH_OPTIONAL,
+            ending=BRANCH_JOIN,
+            conditions={yuki.id: 3},
+        )
+        self.store.add_message(branch.id, self.iskra.id, "Кафе.")
+        text = build_rpy(self.store)
+        self.assertIn('        "Кафе" if renpad_trust_yuki >= 3:', text)
+        self.assertIn('        "Продолжить":\n            jump renpad_root_after_1', text)
+        self.assertNotIn("not ((", text)
+        self._assert_script_is_consistent(text)
+
+    def test_relationships_file_contains_only_story_character_variables(self) -> None:
+        self.store.create_character(
+            "ГГ", "hero", "#A63E56", "spark", kind=CHARACTER_PROTAGONIST
+        )
+        yuki = self.store.create_character(
+            "Юки", "yuki", "#B95474", "leaf", kind=CHARACTER_STORY, max_trust=7
+        )
+        self.store.create_character(
+            "Кит", "kit", "#A63E56", "spark", kind=CHARACTER_STORY, max_trust=5
+        )
+        text = build_relationships_rpy(self.store)
+        self.assertIn("default renpad_trust_yuki = 0", text)
+        self.assertIn("define renpad_trust_yuki_max = 7", text)
+        self.assertIn("default renpad_trust_kit = 0", text)
+        self.assertIn("define renpad_trust_kit_max = 5", text)
+        self.assertNotIn("default renpad_trust_iskra", text)
+        self.assertNotIn("default renpad_trust_hero", text)
+        self.assertEqual(trust_variable(yuki), "renpad_trust_yuki")
+        self.assertEqual(
+            relationships_path_for("game/renpad_story.rpy").name,
+            "renpad_relationships.rpy",
+        )
+        self.assertEqual(
+            relationships_path_for("game/custom.rpy").name,
+            "custom_relationships.rpy",
+        )
+        empty = Store(self.data_dir / "no-story", seed_if_new=True)
+        self.assertIn("# Сюжетных персонажей нет.", build_relationships_rpy(empty))
 
     # -------------------------------------------------------------- авторы и валидация
     def test_deleted_author_gets_snapshot_define_and_unique_name_on_collision(self) -> None:

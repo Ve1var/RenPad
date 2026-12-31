@@ -6,6 +6,7 @@ from typing import Optional
 
 from PyQt5.QtCore import (
     QEvent,
+    QPoint,
     QPointF,
     QRectF,
     QSize,
@@ -38,8 +39,22 @@ from PyQt5.QtWidgets import (
 from . import theme
 from .icons import draw_icon, svg_icon
 from .i18n import tr
-from .storage import BRANCH_CHOICE, BRANCH_END, BRANCH_JOIN, BRANCH_OPTIONAL, ROOT_BRANCH_ID
-from .widgets import BranchBar, ElidedLabel, MessageCard, VectorIcon
+from .storage import (
+    BRANCH_CHOICE,
+    BRANCH_END,
+    BRANCH_JOIN,
+    BRANCH_OPTIONAL,
+    ROOT_BRANCH_ID,
+    ROUTE_MESSAGES,
+)
+from .widgets import (
+    BranchBar,
+    ElidedLabel,
+    MessageCard,
+    VectorIcon,
+    enable_height_for_width,
+    make_icon_button,
+)
 
 
 class ChatContent(QWidget):
@@ -333,6 +348,7 @@ class BranchExitHint(QWidget):
     def __init__(self, branch, parent_branch, parent: Optional[QWidget] = None):
         super().__init__(parent)
         self.branch = branch
+        self.parent_branch = parent_branch
         self.setObjectName("branchExitHint")
         self.setAttribute(Qt.WA_TranslucentBackground, True)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Minimum)
@@ -386,12 +402,123 @@ class BranchExitHint(QWidget):
         painter.end()
 
 
+class RouteFrame(QFrame):
+    """A coloured frame around one continuous piece of a branch."""
+
+    def __init__(self, branch, parent: Optional[QWidget] = None):
+        super().__init__(parent)
+        self.branch = branch
+        self.setObjectName("routeFrame")
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
+        self.setFrameShape(QFrame.NoFrame)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Minimum)
+        self.setAccessibleName(branch.name)
+        self.body_layout = QVBoxLayout(self)
+        self.body_layout.setContentsMargins(12, 10, 12, 12)
+        self.body_layout.setSpacing(8)
+
+        background = theme.tint(branch.color, 0.94)
+        foreground = theme.readable_on(branch.color, background)
+        header = QHBoxLayout()
+        header.setContentsMargins(2, 0, 2, 0)
+        header.setSpacing(7)
+        header.addWidget(
+            VectorIcon("branch", foreground, 14),
+            0,
+            Qt.AlignVCenter,
+        )
+        self.title_label = QLabel(branch.name)
+        self.title_label.setObjectName("routeFrameTitle")
+        self.title_label.setFont(theme.make_font(10, QFont.Bold, letter_spacing=0.7))
+        self.title_label.setStyleSheet(
+            f"color: {foreground}; background: transparent;"
+        )
+        self.title_label.setWordWrap(True)
+        header.addWidget(self.title_label)
+        header.addStretch(1)
+        self.body_layout.addLayout(header)
+        enable_height_for_width(self)
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing, True)
+        rect = QRectF(self.rect()).adjusted(1.0, 1.0, -1.0, -2.0)
+        path = QPainterPath()
+        path.addRoundedRect(rect, 18, 18)
+        painter.fillPath(path, QColor(theme.tint(self.branch.color, 0.94)))
+        border = QColor(theme.mix(self.branch.color, theme.INK, 0.08))
+        painter.setPen(QPen(border, 1.8))
+        painter.setBrush(Qt.NoBrush)
+        painter.drawPath(path)
+        painter.end()
+
+
+class MessageCommandCard(QFrame):
+    """Visual command placed after its message in the feed."""
+
+    removeRequested = pyqtSignal()
+
+    def __init__(self, message, parent: Optional[QWidget] = None):
+        super().__init__(parent)
+        self.message_id = message.id
+        self.setObjectName("messageCommandCard")
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
+        self.setFrameShape(QFrame.NoFrame)
+        self.setMinimumHeight(40)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(14, 5, 7, 5)
+        layout.setSpacing(8)
+        layout.addWidget(VectorIcon("user", theme.DANGER, 16), 0, Qt.AlignVCenter)
+        self.label = QLabel(tr("Player name input"))
+        self.label.setObjectName("messageCommandLabel")
+        self.label.setFont(theme.make_font(12, QFont.DemiBold))
+        self.label.setStyleSheet(
+            f"color: {theme.DANGER}; background: transparent;"
+        )
+        layout.addWidget(self.label, 1, Qt.AlignVCenter)
+        self.remove_button = make_icon_button(
+            "x",
+            theme.DANGER,
+            tooltip=tr("Remove command"),
+            accessible_name=tr("Remove command"),
+            object_name="messageCommandRemove",
+            size=26,
+            icon_size=13,
+            parent=self,
+        )
+        self.remove_button.clicked.connect(self.removeRequested.emit)
+        layout.addWidget(self.remove_button, 0, Qt.AlignVCenter)
+        self.setAccessibleName(
+            tr("Command: {command}", command=tr("Player name input"))
+        )
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing, True)
+        rect = QRectF(self.rect()).adjusted(1.4, 1.4, -1.4, -2.4)
+        path = QPainterPath()
+        radius = max(8.0, rect.height() / 2.0)
+        path.addRoundedRect(rect, radius, radius)
+        painter.fillPath(path, QColor("#FBEAE6"))
+        border = QColor(theme.DANGER)
+        border.setAlpha(135)
+        painter.setPen(QPen(border, 1.4))
+        painter.setBrush(Qt.NoBrush)
+        painter.drawPath(path)
+        painter.end()
+
+
 class ChatView(QWidget):
     branchChipRequested = pyqtSignal(str)
     collapseRequested = pyqtSignal(str)
     branchRequested = pyqtSignal(str)
     saveEditRequested = pyqtSignal(str, str)
     deleteRequested = pyqtSignal(str)
+    selectionRequested = pyqtSignal(str)
+    relationshipRequested = pyqtSignal(str)
+    commandMenuRequested = pyqtSignal(str, QPoint)
+    playerNamePromptToggled = pyqtSignal(str, bool)
     copied = pyqtSignal(str)
     charactersRequested = pyqtSignal()
     composeRequested = pyqtSignal()
@@ -406,6 +533,11 @@ class ChatView(QWidget):
         self.setAttribute(Qt.WA_StyledBackground, False)
         self.cards: dict[str, MessageCard] = {}
         self.bars: dict[str, BranchBar] = {}
+        self.route_frames: list[RouteFrame] = []
+        self.command_cards: dict[str, MessageCommandCard] = {}
+        self.command_add_buttons: dict[str, QPushButton] = {}
+        self._command_insert_rows: dict[str, QWidget] = {}
+        self.exit_hints: list[BranchExitHint] = []
         self.visible_ids: list[str] = []
         self.empty_state: Optional[EmptyState] = None
         self.empty_branch_hint: Optional[EmptyBranchHint] = None
@@ -464,6 +596,11 @@ class ChatView(QWidget):
                 widget.deleteLater()
         self.cards.clear()
         self.bars.clear()
+        self.route_frames.clear()
+        self.command_cards.clear()
+        self.command_add_buttons.clear()
+        self._command_insert_rows.clear()
+        self.exit_hints.clear()
         self.visible_ids.clear()
         self.empty_state = None
         self.empty_branch_hint = None
@@ -476,49 +613,53 @@ class ChatView(QWidget):
         *,
         scroll: str = "bottom",
         anchor_id: Optional[str] = None,
+        selected_message_id: Optional[str] = None,
+        relationship_available: bool = False,
     ) -> None:
         old_value = self.scroll.verticalScrollBar().value()
         self._clear()
         current_branch = store.get_branch(current_branch_id)
-        visible, active_children = store.visible_chain(current_branch_id)
+        blocks, active_children = store.visible_route(current_branch_id)
+        route_has_messages = any(
+            block.kind == ROUTE_MESSAGES and block.messages for block in blocks
+        )
 
-        if not visible:
+        if not route_has_messages:
             state = EmptyState()
             state.charactersRequested.connect(self.charactersRequested.emit)
             state.composeRequested.connect(self.composeRequested.emit)
             self.empty_state = state
             self.content_layout.addWidget(state)
-        else:
-            for message in visible:
-                self.visible_ids.append(message.id)
-                children = store.branches_at(message.id)
-                open_child = active_children.get(message.id)
-                card = MessageCard(message, collapsible=open_child is not None)
-                card.collapseRequested.connect(self.collapseRequested.emit)
-                card.branchRequested.connect(self.branchRequested.emit)
-                card.saveEditRequested.connect(self.saveEditRequested.emit)
-                card.deleteRequested.connect(self.deleteRequested.emit)
-                card.copied.connect(self.copied.emit)
-                self.content_layout.addWidget(card)
-                self.cards[message.id] = card
-                if children:
-                    bar = BranchBar(message.id, children, open_child)
-                    bar.branchClicked.connect(self.branchChipRequested.emit)
-                    self.content_layout.addWidget(bar)
-                    self.bars[message.id] = bar
+
+        for block in blocks:
+            if block.kind == ROUTE_MESSAGES:
+                if not block.messages:
+                    continue
+                frame = RouteFrame(block.branch)
+                self.route_frames.append(frame)
+                self.content_layout.addWidget(frame)
+                for message in block.messages:
+                    self._add_message_to_frame(
+                        frame,
+                        message,
+                        store,
+                        active_children,
+                        selected_message_id,
+                        relationship_available,
+                    )
+                continue
 
             if (
-                current_branch.id != ROOT_BRANCH_ID
+                block.branch.id == current_branch.id
+                and current_branch.id != ROOT_BRANCH_ID
                 and store.message_count(current_branch.id) == 0
             ):
                 hint = EmptyBranchHint(current_branch)
                 self.empty_branch_hint = hint
                 self.content_layout.addWidget(hint)
-
-        if current_branch.id != ROOT_BRANCH_ID:
-            parent_branch = store.get_branch(current_branch.parent_branch_id)
-            exit_hint = BranchExitHint(current_branch, parent_branch)
+            exit_hint = BranchExitHint(block.branch, block.parent_branch)
             self.exit_hint = exit_hint
+            self.exit_hints.append(exit_hint)
             self.content_layout.addWidget(exit_hint)
 
         self.content_layout.addStretch(1)
@@ -528,18 +669,114 @@ class ChatView(QWidget):
         QTimer.singleShot(0, self._apply_scroll)
         QTimer.singleShot(40, self._apply_scroll)
 
+    def _add_message_to_frame(
+        self,
+        frame: RouteFrame,
+        message,
+        store,
+        active_children: dict[str, str],
+        selected_message_id: Optional[str],
+        relationship_available: bool,
+    ) -> None:
+        self.visible_ids.append(message.id)
+        children = store.branches_at(message.id)
+        open_child = active_children.get(message.id)
+        effect_summaries = []
+        for effect in message.effects:
+            character = store.find_character(effect["character_id"])
+            if character is not None:
+                effect_summaries.append(
+                    (character.name, effect["amount"], character.color)
+                )
+        card = MessageCard(
+            message,
+            collapsible=open_child is not None,
+            selected=message.id == selected_message_id,
+            relationship_available=relationship_available,
+            effect_summaries=effect_summaries,
+        )
+        card.collapseRequested.connect(self.collapseRequested.emit)
+        card.branchRequested.connect(self.branchRequested.emit)
+        card.saveEditRequested.connect(self.saveEditRequested.emit)
+        card.deleteRequested.connect(self.deleteRequested.emit)
+        card.selectionRequested.connect(self.selectionRequested.emit)
+        card.relationshipRequested.connect(self.relationshipRequested.emit)
+        card.copied.connect(self.copied.emit)
+        frame.body_layout.addWidget(card)
+        self.cards[message.id] = card
+
+        if message.prompt_player_name:
+            command = MessageCommandCard(message, frame)
+            command.removeRequested.connect(
+                lambda message_id=message.id: self.playerNamePromptToggled.emit(
+                    message_id, False
+                )
+            )
+            frame.body_layout.addWidget(command)
+            self.command_cards[message.id] = command
+
+        self._add_command_insert_row(frame, message, selected_message_id)
+
+        if children:
+            bar = BranchBar(message.id, children, open_child)
+            bar.branchClicked.connect(self.branchChipRequested.emit)
+            frame.body_layout.addWidget(bar)
+            self.bars[message.id] = bar
+
+    def _add_command_insert_row(
+        self,
+        frame: RouteFrame,
+        message,
+        selected_message_id: Optional[str],
+    ) -> None:
+        row_widget = QWidget(frame)
+        row_widget.setAttribute(Qt.WA_TranslucentBackground, True)
+        row = QHBoxLayout(row_widget)
+        row.setContentsMargins(22, 0, 0, 0)
+        row.setSpacing(0)
+        button = make_icon_button(
+            "plus",
+            theme.INK_SOFT,
+            tooltip=tr("Add a command after this message"),
+            accessible_name=tr("Add a command after this message"),
+            object_name="messageCommandAdd",
+            size=28,
+            icon_size=15,
+            parent=row_widget,
+        )
+        button.clicked.connect(
+            lambda _checked=False, message_id=message.id, anchor=button: self.commandMenuRequested.emit(
+                message_id, anchor.mapToGlobal(QPoint(0, anchor.height()))
+            )
+        )
+        row.addWidget(button, 0, Qt.AlignLeft | Qt.AlignVCenter)
+        row.addStretch(1)
+        row_widget.setVisible(message.id == selected_message_id)
+        frame.body_layout.addWidget(row_widget)
+        self.command_add_buttons[message.id] = button
+        self._command_insert_rows[message.id] = row_widget
+
+    def set_selected_message(self, selected_message_id: Optional[str]) -> None:
+        for message_id, card in self.cards.items():
+            card.set_selected(message_id == selected_message_id)
+        for message_id, row in self._command_insert_rows.items():
+            row.setVisible(message_id == selected_message_id)
+        self.content_layout.invalidate()
+        self.content.updateGeometry()
+
     def _apply_scroll(self) -> None:
         if self._pending_scroll is None:
             return
         mode, old_value, anchor_id = self._pending_scroll
         bar = self.scroll.verticalScrollBar()
-        if mode == "bottom":
+        if mode == "top":
+            bar.setValue(0)
+        elif mode == "bottom":
             bar.setValue(bar.maximum())
         elif mode == "anchor" and anchor_id in self.cards:
             card = self.cards[anchor_id]
-            # Карточки лежат напрямую в content, поэтому достаточно их позиции.
-            # (mapFrom на только что перестроенном контенте нестабилен в PyQt5.)
-            top = card.pos().y()
+            self.content_layout.activate()
+            top = card.mapTo(self.content, QPoint(0, 0)).y()
             bar.setValue(max(0, min(bar.maximum(), top - 18)))
         else:
             bar.setValue(min(old_value, bar.maximum()))

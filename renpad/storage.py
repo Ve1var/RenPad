@@ -12,7 +12,7 @@ import keyword
 import os
 import re
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, Optional
@@ -20,8 +20,10 @@ from typing import Any, Iterable, Optional
 from .i18n import get_language, tr
 
 
-SCHEMA_VERSION = 2
-LEGACY_SCHEMA_VERSION = 1
+SCHEMA_VERSION = 3
+# Version 4 was a short-lived draft with a branch-visibility flag. Such files
+# still load: the flag is ignored and the next save writes the current format.
+LEGACY_SCHEMA_VERSIONS = (1, 2, 4)
 ROOT_BRANCH_ID = "root"
 MAX_NAME_LENGTH = 32
 MAX_ROLE_LENGTH = 48
@@ -38,6 +40,18 @@ BRANCH_ENDINGS_BY_KIND = {
     BRANCH_STORY: frozenset({BRANCH_END, BRANCH_JOIN}),
     BRANCH_OPTIONAL: frozenset({BRANCH_CHOICE, BRANCH_JOIN}),
 }
+
+# Blocks of the route that the editor shows for the open branch. A "messages"
+# block is one continuous framed section of a branch; an "exit" block explains
+# how the story leaves a branch and (for a join) returns to its parent.
+ROUTE_MESSAGES = "messages"
+ROUTE_EXIT = "exit"
+
+CHARACTER_NORMAL = "character"
+CHARACTER_PROTAGONIST = "protagonist"
+CHARACTER_STORY = "story"
+CHARACTER_KINDS = (CHARACTER_NORMAL, CHARACTER_PROTAGONIST, CHARACTER_STORY)
+MAX_STORY_TRUST = 99
 
 GLYPHS = ("spark", "leaf", "feather", "star", "moon")
 GLYPH_LABELS = {
@@ -187,6 +201,12 @@ def validate_define_name(value: str) -> str:
                 name=cleaned,
             )
         )
+    if cleaned.casefold().startswith("renpad_"):
+        raise ValidationError(
+            tr(
+                "Names starting with “renpad_” are reserved for RenPad’s generated code."
+            )
+        )
     return cleaned
 
 
@@ -220,6 +240,8 @@ class Character:
     glyph: str
     created_at: str
     updated_at: str
+    kind: str = CHARACTER_NORMAL
+    max_trust: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -230,6 +252,8 @@ class Character:
             "glyph": self.glyph,
             "created_at": self.created_at,
             "updated_at": self.updated_at,
+            "kind": self.kind,
+            "max_trust": self.max_trust,
         }
 
     def snapshot(self) -> dict[str, str]:
@@ -261,6 +285,17 @@ class Character:
             raise ValueError(str(exc)) from exc
         if raw["glyph"] not in GLYPHS:
             raise ValueError("Неизвестный значок персонажа.")
+        kind = raw.get("kind", CHARACTER_NORMAL)
+        if not isinstance(kind, str) or kind not in CHARACTER_KINDS:
+            raise ValueError("Неизвестный тип персонажа.")
+        max_trust = raw.get("max_trust", 0)
+        if not isinstance(max_trust, int) or isinstance(max_trust, bool):
+            raise ValueError("Некорректный максимум отношений.")
+        if kind == CHARACTER_STORY:
+            if not 1 <= max_trust <= MAX_STORY_TRUST:
+                raise ValueError("Некорректный максимум отношений сюжетного персонажа.")
+        else:
+            max_trust = 0
         return cls(
             id=raw["id"],
             name=name,
@@ -269,6 +304,8 @@ class Character:
             glyph=raw["glyph"],
             created_at=raw["created_at"],
             updated_at=raw["updated_at"],
+            kind=kind,
+            max_trust=max_trust,
         )
 
 
@@ -282,6 +319,7 @@ class Branch:
     created_at: str
     kind: str = BRANCH_STORY
     ending: str = BRANCH_END
+    conditions: list[dict[str, int]] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -293,6 +331,7 @@ class Branch:
             "created_at": self.created_at,
             "kind": self.kind,
             "ending": self.ending,
+            "conditions": [dict(item) for item in self.conditions],
         }
 
     @classmethod
@@ -323,6 +362,20 @@ class Branch:
             ending = BRANCH_END if kind == BRANCH_STORY else BRANCH_CHOICE
         if not isinstance(ending, str) or ending not in BRANCH_ENDINGS_BY_KIND[kind]:
             raise ValueError("Некорректное окончание ветки.")
+        conditions_raw = raw.get("conditions", [])
+        if not isinstance(conditions_raw, list):
+            raise ValueError("Некорректные условия ветки.")
+        conditions: list[dict[str, int]] = []
+        for item in conditions_raw:
+            if not isinstance(item, dict):
+                raise ValueError("Некорректное условие ветки.")
+            character_id = item.get("character_id")
+            min_trust = item.get("min_trust")
+            if not isinstance(character_id, str) or not character_id:
+                raise ValueError("Некорректный персонаж в условии ветки.")
+            if not isinstance(min_trust, int) or isinstance(min_trust, bool) or min_trust < 0:
+                raise ValueError("Некорректный минимальный уровень отношений.")
+            conditions.append({"character_id": character_id, "min_trust": min_trust})
         return cls(
             id=raw["id"],
             name=raw["name"].strip(),
@@ -332,6 +385,7 @@ class Branch:
             created_at=raw["created_at"],
             kind=kind,
             ending=ending,
+            conditions=conditions,
         )
 
 
@@ -345,6 +399,8 @@ class Message:
     text: str
     created_at: str
     edited_at: Optional[str] = None
+    effects: list[dict[str, int]] = field(default_factory=list)
+    prompt_player_name: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -356,6 +412,8 @@ class Message:
             "text": self.text,
             "created_at": self.created_at,
             "edited_at": self.edited_at,
+            "effects": [dict(item) for item in self.effects],
+            "prompt_player_name": self.prompt_player_name,
         }
 
     @classmethod
@@ -373,6 +431,23 @@ class Message:
         edited_at = raw.get("edited_at")
         if edited_at is not None and not isinstance(edited_at, str):
             raise ValueError("Некорректная дата редактирования.")
+        prompt_player_name = raw.get("prompt_player_name", False)
+        if not isinstance(prompt_player_name, bool):
+            raise ValueError("Некорректный флаг ввода имени игрока.")
+        effects_raw = raw.get("effects", [])
+        if not isinstance(effects_raw, list):
+            raise ValueError("Некорректные эффекты сообщения.")
+        effects: list[dict[str, int]] = []
+        for item in effects_raw:
+            if not isinstance(item, dict):
+                raise ValueError("Некорректный эффект сообщения.")
+            character_id = item.get("character_id")
+            amount = item.get("amount")
+            if not isinstance(character_id, str) or not character_id:
+                raise ValueError("Некорректный персонаж в эффекте сообщения.")
+            if not isinstance(amount, int) or isinstance(amount, bool) or amount <= 0:
+                raise ValueError("Некорректное изменение отношений.")
+            effects.append({"character_id": character_id, "amount": amount})
         snapshot = raw.get("author")
         if not isinstance(snapshot, dict):
             raise ValueError("У сообщения отсутствует автор.")
@@ -403,7 +478,19 @@ class Message:
             text=raw["text"],
             created_at=raw["created_at"],
             edited_at=edited_at,
+            effects=effects,
+            prompt_player_name=prompt_player_name,
         )
+
+
+@dataclass(frozen=True)
+class RouteBlock:
+    """One chronological block of the route shown by the editor."""
+
+    kind: str
+    branch: "Branch"
+    messages: tuple[Message, ...] = ()
+    parent_branch: Optional["Branch"] = None
 
 
 class Store:
@@ -487,7 +574,7 @@ class Store:
         if not isinstance(raw, dict):
             raise CorruptDataError("Корневой элемент файла данных должен быть объектом.")
         raw_version = raw.get("version")
-        if raw_version not in (LEGACY_SCHEMA_VERSION, SCHEMA_VERSION):
+        if raw_version not in (*LEGACY_SCHEMA_VERSIONS, SCHEMA_VERSION):
             raise CorruptDataError("Неизвестная версия формата файла данных.")
         for key, label in (
             ("characters", "персонажей"),
@@ -509,9 +596,9 @@ class Store:
         self.characters = characters
         self.messages = messages
         self.updated_at = raw.get("updated_at") if isinstance(raw.get("updated_at"), str) else utc_now()
-        if raw_version == LEGACY_SCHEMA_VERSION:
-            # Version 1 had no branch type/ending fields. Their defaults
-            # (story + end) reproduce the old ending of a branch.
+        if raw_version in LEGACY_SCHEMA_VERSIONS:
+            # Older versions gain default kinds, empty effects/conditions and
+            # the new branch fields. Existing branches keep their old ending.
             self.save()
 
     def _validate_loaded(
@@ -527,6 +614,18 @@ class Store:
         if len({m.id for m in messages}) != len(messages):
             raise CorruptDataError("В файле есть сообщения с одинаковыми идентификаторами.")
 
+        character_map = {c.id: c for c in characters}
+        protagonists = [c for c in characters if c.kind == CHARACTER_PROTAGONIST]
+        if len(protagonists) > 1:
+            raise CorruptDataError("В файле несколько главных героев.")
+        for character in characters:
+            if character.kind not in CHARACTER_KINDS:
+                raise CorruptDataError("В файле есть персонаж с неизвестным типом.")
+            if character.kind == CHARACTER_STORY and not 1 <= character.max_trust <= MAX_STORY_TRUST:
+                raise CorruptDataError("У сюжетного персонажа некорректный максимум отношений.")
+            if character.kind != CHARACTER_STORY and character.max_trust != 0:
+                raise CorruptDataError("Максимум отношений указан у обычного персонажа.")
+
         branch_map = {b.id: b for b in branches}
         roots = [b for b in branches if b.id == ROOT_BRANCH_ID]
         if len(roots) != 1:
@@ -535,6 +634,8 @@ class Store:
             raise CorruptDataError("Основная ветка не может иметь родителя.")
         if roots[0].kind != BRANCH_STORY or roots[0].ending != BRANCH_END:
             raise CorruptDataError("Основная ветка должна продолжать историю и завершать её.")
+        if roots[0].conditions:
+            raise CorruptDataError("У основной ветки не может быть условий входа.")
         for branch in branches:
             if branch.kind not in BRANCH_ENDINGS_BY_KIND or branch.ending not in BRANCH_ENDINGS_BY_KIND[branch.kind]:
                 raise CorruptDataError(f"У ветки «{branch.name}» некорректный тип или окончание.")
@@ -546,6 +647,22 @@ class Store:
                 raise CorruptDataError("Ветка не может быть родителем самой себе.")
             if branch.anchor_message_id is None:
                 raise CorruptDataError(f"У ветки «{branch.name}» не указано исходное сообщение.")
+            seen_conditions: set[str] = set()
+            for condition in branch.conditions:
+                target = character_map.get(condition["character_id"])
+                if target is None or target.kind != CHARACTER_STORY:
+                    raise CorruptDataError(
+                        f"У ветки «{branch.name}» условие ссылается не на сюжетного персонажа."
+                    )
+                if condition["character_id"] in seen_conditions:
+                    raise CorruptDataError(
+                        f"У ветки «{branch.name}» повторяется условие для персонажа."
+                    )
+                if condition["min_trust"] > target.max_trust:
+                    raise CorruptDataError(
+                        f"У ветки «{branch.name}» требуется больше отношений, чем возможно."
+                    )
+                seen_conditions.add(condition["character_id"])
         for branch in branches:
             seen: set[str] = set()
             cursor: Optional[Branch] = branch
@@ -572,6 +689,22 @@ class Store:
                 raise CorruptDataError("У сообщения пустое имя автора.")
             if not message.text.strip():
                 raise CorruptDataError("В файле есть пустое сообщение.")
+            seen_effects: set[str] = set()
+            for effect in message.effects:
+                target = character_map.get(effect["character_id"])
+                if target is None or target.kind != CHARACTER_STORY:
+                    raise CorruptDataError(
+                        "Эффект сообщения ссылается не на сюжетного персонажа."
+                    )
+                if effect["character_id"] in seen_effects:
+                    raise CorruptDataError("У сообщения повторяется эффект для персонажа.")
+                if effect["amount"] > target.max_trust:
+                    raise CorruptDataError(
+                        "Эффект сообщения превышает максимум отношений персонажа."
+                    )
+                seen_effects.add(effect["character_id"])
+            if message.prompt_player_name and not protagonists:
+                raise CorruptDataError("В файле запрошен ввод имени, но нет главного героя.")
 
         for branch in branches:
             expected_parent = branch.anchor_message_id if branch.id != ROOT_BRANCH_ID else None
@@ -704,6 +837,78 @@ class Store:
                     active_children[child.anchor_message_id] = child.id
         return visible, active_children
 
+    def visible_route(
+        self, branch_id: str
+    ) -> tuple[list[RouteBlock], dict[str, str]]:
+        """Chronological route for the open branch, including join tails.
+
+        The route starts at the root and walks down to the selected branch.
+        When a branch ends with a join, the editor also shows the remaining
+        messages of its parent after the branch anchor. If that parent itself
+        joins, the walk continues upward. Every continuous piece of a branch
+        is returned as its own message block, so the interface can frame it in
+        the branch colour. The second return value maps message anchors to the
+        child branch that is open below them.
+        """
+        path = self.branch_path(branch_id)
+        blocks: list[RouteBlock] = []
+        active_children: dict[str, str] = {}
+        for index, branch in enumerate(path):
+            stop_at = (
+                path[index + 1].anchor_message_id if index + 1 < len(path) else None
+            )
+            segment = self.branch_segment(branch.id, stop_at)
+            if segment:
+                blocks.append(
+                    RouteBlock(ROUTE_MESSAGES, branch, tuple(segment))
+                )
+            if index + 1 < len(path):
+                child = path[index + 1]
+                if child.anchor_message_id is not None:
+                    active_children[child.anchor_message_id] = child.id
+
+        current = path[-1]
+        while current.id != ROOT_BRANCH_ID and current.ending == BRANCH_JOIN:
+            parent = self.get_branch(current.parent_branch_id)
+            blocks.append(
+                RouteBlock(ROUTE_EXIT, current, parent_branch=parent)
+            )
+            parent_messages = self.branch_messages(parent.id)
+            anchor_index = next(
+                (
+                    index
+                    for index, message in enumerate(parent_messages)
+                    if message.id == current.anchor_message_id
+                ),
+                None,
+            )
+            if anchor_index is not None:
+                suffix = parent_messages[anchor_index + 1 :]
+                if suffix:
+                    blocks.append(
+                        RouteBlock(ROUTE_MESSAGES, parent, tuple(suffix))
+                    )
+            current = parent
+        if current.id != ROOT_BRANCH_ID:
+            blocks.append(
+                RouteBlock(
+                    ROUTE_EXIT,
+                    current,
+                    parent_branch=self.get_branch(current.parent_branch_id),
+                )
+            )
+        return blocks, active_children
+
+    def visible_route_messages(self, branch_id: str) -> list[Message]:
+        """All messages in the chronological route, in display order."""
+        blocks, _active = self.visible_route(branch_id)
+        return [
+            message
+            for block in blocks
+            if block.kind == ROUTE_MESSAGES
+            for message in block.messages
+        ]
+
     def branch_tree(self) -> list[tuple[Branch, int]]:
         """Все ветки в порядке обхода дерева вместе с их глубиной.
 
@@ -732,12 +937,74 @@ class Store:
         return tr("Branch {number}", number=number)
 
     # ------------------------------------------------------------------ персонажи
+    def story_characters(self) -> list[Character]:
+        return [c for c in self.characters if c.kind == CHARACTER_STORY]
+
+    def protagonist(self) -> Optional[Character]:
+        return next((c for c in self.characters if c.kind == CHARACTER_PROTAGONIST), None)
+
+    @staticmethod
+    def _character_mode(kind: str, max_trust: Optional[int]) -> tuple[str, int]:
+        if kind not in CHARACTER_KINDS:
+            raise ValidationError(tr("Unknown character type."))
+        if kind == CHARACTER_STORY:
+            if max_trust is None:
+                max_trust = 7
+            if (
+                not isinstance(max_trust, int)
+                or isinstance(max_trust, bool)
+                or not 1 <= max_trust <= MAX_STORY_TRUST
+            ):
+                raise ValidationError(
+                    tr("Trust maximum must be a whole number from 1 to {limit}.", limit=MAX_STORY_TRUST)
+                )
+        else:
+            max_trust = 0
+        return kind, max_trust
+
+    def character_reference_counts(self, character_id: str) -> tuple[int, int]:
+        self.get_character(character_id)
+        effects = sum(
+            1
+            for message in self.messages
+            for effect in message.effects
+            if effect["character_id"] == character_id
+        )
+        conditions = sum(
+            1
+            for branch in self.branches
+            for condition in branch.conditions
+            if condition["character_id"] == character_id
+        )
+        return effects, conditions
+
+    def _remove_character_references(self, character_id: str) -> None:
+        for message in self.messages:
+            message.effects = [
+                effect for effect in message.effects if effect["character_id"] != character_id
+            ]
+        for branch in self.branches:
+            branch.conditions = [
+                condition
+                for condition in branch.conditions
+                if condition["character_id"] != character_id
+            ]
+
     def create_character(
-        self, name: str, role: str, color: str, glyph: str = "spark"
+        self,
+        name: str,
+        role: str,
+        color: str,
+        glyph: str = "spark",
+        kind: str = CHARACTER_NORMAL,
+        max_trust: Optional[int] = None,
     ) -> Character:
         name = _clean_single_line(name, "Name", MAX_NAME_LENGTH)
         role_clean = validate_define_name(role)
         color = normalize_color(color)
+        kind, max_trust = self._character_mode(kind, max_trust)
+        if kind == CHARACTER_PROTAGONIST and self.protagonist() is not None:
+            raise ValidationError(tr("Only one main character can be selected."))
         if glyph not in GLYPHS:
             raise ValidationError(tr("Choose one of the suggested glyphs."))
         if any(c.name.casefold() == name.casefold() for c in self.characters):
@@ -763,13 +1030,22 @@ class Store:
             glyph=glyph,
             created_at=now,
             updated_at=now,
+            kind=kind,
+            max_trust=max_trust,
         )
         self.characters.append(character)
         self.save()
         return character
 
     def update_character(
-        self, character_id: str, name: str, role: str, color: str, glyph: str
+        self,
+        character_id: str,
+        name: str,
+        role: str,
+        color: str,
+        glyph: str,
+        kind: Optional[str] = None,
+        max_trust: Optional[int] = None,
     ) -> Character:
         character = self.get_character(character_id)
         name = _clean_single_line(name, "Name", MAX_NAME_LENGTH)
@@ -777,6 +1053,23 @@ class Store:
         color = normalize_color(color)
         if glyph not in GLYPHS:
             raise ValidationError(tr("Choose one of the suggested glyphs."))
+        new_kind = character.kind if kind is None else kind
+        if new_kind not in CHARACTER_KINDS:
+            raise ValidationError(tr("Unknown character type."))
+        if new_kind == CHARACTER_PROTAGONIST and any(
+            c.id != character.id and c.kind == CHARACTER_PROTAGONIST for c in self.characters
+        ):
+            raise ValidationError(tr("Only one main character can be selected."))
+        if new_kind == CHARACTER_STORY:
+            candidate_max = max_trust
+            if candidate_max is None:
+                if character.kind == CHARACTER_STORY:
+                    candidate_max = character.max_trust
+                else:
+                    candidate_max = 7
+        else:
+            candidate_max = 0
+        new_kind, new_max_trust = self._character_mode(new_kind, candidate_max)
         if any(
             c.id != character.id and c.name.casefold() == name.casefold()
             for c in self.characters
@@ -801,6 +1094,22 @@ class Store:
         character.role = role_clean
         character.color = color
         character.glyph = glyph
+        if character.kind == CHARACTER_STORY and new_kind != CHARACTER_STORY:
+            self._remove_character_references(character.id)
+        if character.kind == CHARACTER_PROTAGONIST and new_kind != CHARACTER_PROTAGONIST:
+            for message in self.messages:
+                message.prompt_player_name = False
+        if new_kind == CHARACTER_STORY:
+            for message in self.messages:
+                for effect in message.effects:
+                    if effect["character_id"] == character.id:
+                        effect["amount"] = min(effect["amount"], new_max_trust)
+            for branch in self.branches:
+                for condition in branch.conditions:
+                    if condition["character_id"] == character.id:
+                        condition["min_trust"] = min(condition["min_trust"], new_max_trust)
+        character.kind = new_kind
+        character.max_trust = new_max_trust
         character.updated_at = utc_now()
         # Снимок автора хранится в каждом сообщении. При изменении карточки
         # обновляем его, чтобы цвет и имя оставались едиными во всей переписке.
@@ -812,12 +1121,53 @@ class Store:
 
     def delete_character(self, character_id: str) -> Character:
         character = self.get_character(character_id)
+        if character.kind == CHARACTER_PROTAGONIST:
+            for message in self.messages:
+                message.prompt_player_name = False
+        self._remove_character_references(character.id)
         self.characters = [c for c in self.characters if c.id != character_id]
         # Сообщения не удаляются: в них остаётся сохранённый снимок автора.
         self.save()
         return character
 
     # ------------------------------------------------------------------ ветки
+    def _normalize_branch_conditions(self, conditions: Any) -> list[dict[str, int]]:
+        if isinstance(conditions, dict):
+            raw_items = [
+                {"character_id": character_id, "min_trust": min_trust}
+                for character_id, min_trust in conditions.items()
+            ]
+        elif isinstance(conditions, list):
+            raw_items = conditions
+        else:
+            raise ValidationError(tr("Branch conditions must be text or a number."))
+        result: list[dict[str, int]] = []
+        seen: set[str] = set()
+        for item in raw_items:
+            if not isinstance(item, dict):
+                raise ValidationError(tr("Branch conditions must be text or a number."))
+            character_id = item.get("character_id")
+            min_trust = item.get("min_trust")
+            if not isinstance(character_id, str) or character_id in seen:
+                raise ValidationError(tr("Each story character can be required only once."))
+            character = self.find_character(character_id)
+            if character is None or character.kind != CHARACTER_STORY:
+                raise ValidationError(tr("Choose a story character for the condition."))
+            if (
+                not isinstance(min_trust, int)
+                or isinstance(min_trust, bool)
+                or not 0 <= min_trust <= character.max_trust
+            ):
+                raise ValidationError(
+                    tr(
+                        "The required trust must be from 0 to {limit}.",
+                        limit=character.max_trust,
+                    )
+                )
+            result.append({"character_id": character_id, "min_trust": min_trust})
+            seen.add(character_id)
+        return result
+
     def create_branch(
         self,
         anchor_message_id: str,
@@ -825,6 +1175,7 @@ class Store:
         color: str,
         kind: str = BRANCH_STORY,
         ending: Optional[str] = None,
+        conditions: Optional[Any] = None,
     ) -> Branch:
         anchor = self.get_message(anchor_message_id)
         name = _clean_single_line(name, "Branch name", MAX_BRANCH_NAME_LENGTH)
@@ -832,6 +1183,7 @@ class Store:
         if ending is None:
             ending = BRANCH_END if kind == BRANCH_STORY else BRANCH_CHOICE
         kind, ending = validate_branch_mode(kind, ending)
+        normalized_conditions = self._normalize_branch_conditions(conditions or {})
         if any(b.name.casefold() == name.casefold() for b in self.branches):
             raise ValidationError(
                 tr("A branch named “{name}” already exists.", name=name)
@@ -845,6 +1197,7 @@ class Store:
             created_at=utc_now(),
             kind=kind,
             ending=ending,
+            conditions=normalized_conditions,
         )
         self.branches.append(branch)
         self.save()
@@ -857,8 +1210,19 @@ class Store:
         color: Optional[str] = None,
         kind: Optional[str] = None,
         ending: Optional[str] = None,
+        conditions: Optional[Any] = None,
     ) -> Branch:
         branch = self.get_branch(branch_id)
+        if branch.id == ROOT_BRANCH_ID:
+            new_conditions: list[dict[str, int]] = []
+            if conditions:
+                raise ValidationError(tr("The main branch cannot have entry conditions."))
+        else:
+            new_conditions = (
+                [dict(item) for item in branch.conditions]
+                if conditions is None
+                else self._normalize_branch_conditions(conditions)
+            )
         if branch.id == ROOT_BRANCH_ID:
             if kind is not None and kind != BRANCH_STORY:
                 raise ValidationError(tr("The main branch must remain a story branch."))
@@ -896,12 +1260,14 @@ class Store:
             and new_color == branch.color
             and new_kind == branch.kind
             and new_ending == branch.ending
+            and new_conditions == branch.conditions
         ):
             return branch
         branch.name = new_name
         branch.color = new_color
         branch.kind = new_kind
         branch.ending = new_ending
+        branch.conditions = new_conditions
         self.save()
         return branch
 
@@ -1003,6 +1369,47 @@ class Store:
             edited_at=None,
         )
         self.messages.append(message)
+        self.save()
+        return message
+
+    def set_message_options(
+        self,
+        message_id: str,
+        effects: dict[str, int],
+        prompt_player_name: bool,
+    ) -> Message:
+        message = self.get_message(message_id)
+        if not isinstance(effects, dict):
+            raise ValidationError(tr("Message effects must be a mapping of characters to numbers."))
+        if not isinstance(prompt_player_name, bool):
+            raise ValidationError(tr("The player name prompt flag must be true or false."))
+        if prompt_player_name and self.protagonist() is None:
+            raise ValidationError(tr("Create a main character before asking for the player’s name."))
+        normalized: list[dict[str, int]] = []
+        for character in self.characters:
+            if character.id not in effects:
+                continue
+            amount = effects[character.id]
+            if character.kind != CHARACTER_STORY:
+                raise ValidationError(tr("Relationship effects can only target story characters."))
+            if (
+                not isinstance(amount, int)
+                or isinstance(amount, bool)
+                or amount <= 0
+                or amount > character.max_trust
+            ):
+                raise ValidationError(
+                    tr(
+                        "The relationship increase must be from 1 to {limit}.",
+                        limit=character.max_trust,
+                    )
+                )
+            normalized.append({"character_id": character.id, "amount": amount})
+        unknown = set(effects) - {item["character_id"] for item in normalized}
+        if unknown:
+            raise ValidationError(tr("Relationship effects can only target story characters."))
+        message.effects = normalized
+        message.prompt_player_name = prompt_player_name
         self.save()
         return message
 

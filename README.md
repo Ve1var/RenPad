@@ -4,6 +4,8 @@
 
 **Author:** Ve1var
 
+**Version:** 1.2.0
+
 RenPad is a local desktop application for conversations that can grow in several directions. Any message can start a new branch with its own name and color. Characters, messages, branches and colors live together in a single `data.json` file and are saved automatically after every action.
 
 The story can also be imported into **Ren’Py**: the **“Import into Ren’Py”** button generates a `.rpy` script with characters, dialogue lines, `menu` blocks, labels and jumps. Only text and working branches are exported — no backgrounds, images or sound.
@@ -20,6 +22,7 @@ The app is written in Python with a PyQt5 interface. The interface is fully bili
   - [Language](#language)
   - [Characters](#characters)
   - [Messages](#messages)
+  - [Relationships](#relationships)
   - [Branches](#branches)
 - [Import into Ren’Py (.rpy)](#import-into-renpy-rpy)
 - [Data Storage](#data-storage)
@@ -33,19 +36,20 @@ The app is written in Python with a PyQt5 interface. The interface is fully bili
 ## Features
 
 1. **Message input and author selection.** At the bottom of the window there is a message field, a “Send” button and an “On behalf of” drop-down with character avatars. `Enter` sends the message; `Shift+Enter` inserts a new line.
-2. **Separate character window.** The “Characters” button in the header or on the sidebar opens a separate window. Each character has a name, a role/caption, a color (12 presets or any custom color from the system color picker) and one of five vector glyphs. A live preview shows how the character will look in the conversation. **The role/caption is the Ren’Py `define` name:** Latin letters, digits and `_` only, starting with a letter or `_`; it is required and unique among all characters, case-insensitively.
-3. **Message feed.** A vertical scrollable feed of cards: a colored avatar, name, role, time and a colored accent bar. Branch headings in the top bar and the left list are tinted from the branch color while preserving contrast. Message text can be selected and copied with the mouse, and the “Copy” button copies the whole message. The “Edit” button opens an inline editor. The “Delete” button removes the message after confirmation.
+2. **Separate character window.** The “Characters” button in the header or on the sidebar opens a separate window. Each character has a type — ordinary character, **main hero** or **story character** — a name, a role/caption, a color (12 presets or any custom color from the system color picker) and one of five vector glyphs. A live preview shows how the character will look in the conversation. **The role/caption is the Ren’Py `define` name:** Latin letters, digits and `_` only, starting with a letter or `_`; it is required and unique among all characters, case-insensitively. A story character also has a maximum trust level, used by message effects and branch conditions.
+3. **Message feed.** A vertical scrollable feed of branch-coloured frames with message cards: a colored avatar, name, role, time, a small relationship-effect caption and a colored accent bar. Branch headings in the top bar and the left list are tinted from the branch color while preserving contrast. Message text can be selected and copied with the mouse, and the “Copy” button copies the whole message. The “Edit” button opens an inline editor. The “Delete” button removes the message after confirmation. Clicking a message selects it, shows a small plus button for message commands and reveals a round heart button that opens relationship effects.
 4. **Autosave.** Every sent message is immediately written to `data.json` together with its text, author, author name, role (the `define` name), color, glyph, timestamp, branch and parent message. Edits, branch renames and character changes are saved immediately as well.
-5. **Branches after any chosen message.** Every message has a “Branch” button that opens a dialog for the branch name, color, type and ending. A branch can be a **story branch** (it continues the common story or ends the story) or an **optional scene** (it returns to the choice or continues the story after the choice). Branches can be nested: a new branch can start from a message inside an existing branch. Name, color, type and ending can be changed later with the pencil in the header or the “…” menu in the left list.
-6. **Branch buttons under the message.** A branching message shows exactly as many buttons as there are branches created from it. The active branch is filled with its own color; the others use a light tint. Clicking a button opens that branch; clicking another button closes the previous branch and opens the new one. Clicking the branching message itself hides the open branches while leaving the buttons in place. Buttons wrap onto new rows when they do not fit.
+5. **Branches after any chosen message.** Every message has a “Branch” button that opens a dialog for the branch name, color, type, ending and availability conditions. A branch can be a **story branch** (it continues the common story or ends the story) or an **optional scene** (it returns to the choice or continues the story after the choice). Any branch can require minimum trust levels for one or more story characters. Branches can be nested: a new branch can start from a message inside an existing branch. Name, color, type, ending and conditions can be changed later with the pencil in the header or the “…” menu in the left list.
+6. **Branch buttons under the message.** A branching message shows exactly as many buttons as there are branches created from it. The active branch is filled with its own color; the others use a light tint. Clicking a button opens that branch; clicking the active button again collapses it, and clicking another button closes the previous branch and opens the new one. Clicking the branching message itself also collapses the open branches while leaving the buttons in place. Buttons wrap onto new rows when they do not fit.
 7. **All branches in the left sidebar.** The vertical list updates immediately after a branch is created, renamed or deleted. Nesting is shown with indentation and guide lines, color with a dot and accent bar, and the message count on the right. Every nested branch is listed directly under its parent, even if it was created after other branches; siblings keep their creation order. Clicking a row opens that branch and its full parent chain.
-8. **Import into Ren’Py.** A separate “Import into Ren’Py” button in the header opens a window with a full `.rpy` preview, counters and a `label start` checkbox. The file is saved as UTF-8 atomically; characters, dialogue, `menu` blocks and jumps are generated by the dedicated module `renpad/rpy_export.py`.
+8. **Import into Ren’Py.** A separate “Import into Ren’Py” button in the header opens a window with preview tabs for the story and relationship files, counters and a `label start` checkbox. The story and the optional relationship-variable file can be exported together or separately. Characters, dialogue, relationship effects, input-name prompts, conditional `menu` choices and jumps are generated by the dedicated module `renpad/rpy_export.py`.
 9. **Interface language.** The **EN / RU** button in the header switches the entire interface between English and Russian without restarting the app: all panels, buttons, tooltips, dialogs, dates, messages, toasts and generated `.rpy` comments. The current branch, selected author and unsent draft are preserved, and the choice is stored in `settings.json`.
+10. **Relationship panel.** When story characters exist, a panel on the right shows their trust along the route displayed in the editor: a colored avatar, the numeric value and a progress bar. Clicking a character expands branch-coloured source links that jump to the contributing messages. Effects outside the open route are shown under a separate caption with the same colored links.
 
 Additional behavior:
 
 - branch and character names are validated: empty names and case-insensitive duplicates are rejected;
-- a character role is validated as a Python/Ren’Py identifier: Cyrillic, spaces, hyphens, a leading digit, keywords (`class`, `for`, …) and reserved names (`menu`, `label`, `renpy`, `Character`, `narrator`, …) are rejected with a clear message;
+- a character role is validated as a Python/Ren’Py identifier: Cyrillic, spaces, hyphens, a leading digit, keywords (`class`, `for`, …), reserved names (`menu`, `label`, `renpy`, `Character`, `narrator`, …) and names starting with `renpad_` are rejected with a clear message;
 - messages cannot be empty; in the editor, `Ctrl+Enter` saves and `Esc` cancels;
 - deleting a character does not delete their messages — the saved author snapshot remains in each message;
 - editing a character updates their name, role (`define` name), color and glyph in all their messages;
@@ -55,6 +59,8 @@ Additional behavior:
 - a branch is saved with its type and ending, so reopening a project preserves how it continues or returns to the story;
 - the Ren’Py exporter adds a **“Continue”** menu option only when every branch at that message is an optional scene; story branches are the forward path themselves;
 - if all characters are deleted, sending is disabled until a new character is created; the already typed text stays in the input field;
+- only one character can be the main hero; a story character's maximum trust is from 1 to 99, and message effects are always positive additions capped at that maximum;
+- relationship effects are stored on messages; deleting a story character removes its effects and branch conditions, and deleting the main hero removes name-input prompts;
 - the first launch uses English; the language button switches to Russian and back, and the chosen language is restored on the next start.
 
 ## Quick Start
@@ -119,7 +125,11 @@ The header has a compact language button that shows the active language code: **
    - the role must not match another character’s role, even in a different case;
    - Python keywords and Ren’Py reserved names (`menu`, `label`, `renpy`, `Character`, `narrator`, etc.) are not allowed.
    Choose a color and glyph. The preview at the bottom of the card shows the result immediately.
-4. Click “Create character” / “Save changes”. The changes go into `data.json`, and the “FROM” list in the main window updates.
+4. Choose the **character type**:
+   - **Character** — narrator, background character or another ordinary speaking role.
+   - **Main hero** — the player's character. The name in the editor is a placeholder such as «ГГ»; in the exported game the hero's display name becomes the name entered by the player at the marked message.
+   - **Story character** — a character whose trust changes during the story. Set the **maximum trust** (1 to 99); message effects and branch conditions use this limit.
+5. Click “Create character” / “Save changes”. The changes go into `data.json`, and the “FROM” list in the main window updates.
 
 On first launch in English mode there are two starter characters: **Spark** (role `spark`) and **Beacon** (role `beacon`). The demo story also includes **Quiet Wind** with the role `wind`. In Russian mode the starter characters are «Искра» (`iskra`) and «Маяк» (`mayak`), and the demo includes «Тихий Ветер» (`wind`). Characters can be renamed, recolored or deleted in either language.
 
@@ -136,15 +146,31 @@ If an older `data.json` still has a Cyrillic role, the app opens the data but bl
    - **Edit** — an inline editor; save with the button or `Ctrl+Enter`, cancel with the button or `Esc`;
    - **Branch** — create a new branch after this message;
    - **Delete** — delete the message after confirmation. The next message in the branch is reconnected to the previous message (or to the branch anchor). Branches created from this message, including their nested branches, are deleted with it; the confirmation shows the number of branches and messages.
+4. Select a message to see a **plus button in a square** directly below it. The button opens the command list; currently it contains **“Ask for the player's name after this message”**. Choosing it adds a red oval **“Player name input”** command block after the message. The same menu item removes the command, and the × button on the command block does the same. Commands affect only their own message.
+5. If a message gives relationship points, a small caption in its **top-right corner** shows them, for example **“Yuki +1”**. With several effects, the names are separated by dots (`Yuki +1 · Kit +2`). The caption uses each character's color and is also spoken by screen readers.
+
+### Relationships
+
+- Click a message card to select it. The selected card gets an accent border and, if the project has story characters, shows a round **heart** button. The heart opens a relationships-only dialog.
+- In the dialog, choose a positive increase (0 means no change) for each story character. A message effect is applied after the line is shown and before any choice attached to that message; the trust value is capped at the character's maximum. Negative changes are not supported.
+- The effect is also visible directly on the card: a small **“Name +N”** caption in the top-right corner, under the message time. This makes relationship changes readable without opening the heart dialog.
+- The player-name prompt is a **separate message command**, not part of the heart dialog: add it through the plus button under the selected message. The exported `.rpy` uses `renpy.input` exactly there. The hero's name in RenPad remains a placeholder.
+- The right panel shows all story characters and their trust **along the route currently displayed in the editor**. Besides the open branch and its visible ancestors, a route includes the parent's remaining messages after a joining branch, exactly as shown in the feed. Branches that are closed remain outside the open route, so their effects do not change the displayed value.
+- Every row has the character's colored avatar, the numeric value such as `0 / 7` and a progress bar filled to the same share of the maximum. Click a character to expand the sources: each contribution is a branch-coloured link of the form `+N · branch · message`. Clicking a link opens the required branch and selects the message.
+- Contributions outside the open route (other branches, or messages after the current selection) are listed under **“Outside the open path:”** as branch-coloured links too, so it is clear that the value can be higher elsewhere.
 
 ### Branches
 
 - Click “Branch” under the desired message, enter a name, pick a color and choose the branch type and ending. The new branch opens immediately; its button appears under the message, and a “This branch is empty” hint is shown until the first message is sent.
 - **Story branch** is part of the plot. It can **continue the common story** after the choice or **end the story**. A story branch is a route of its own: no automatic “Continue” is added when it is present.
 - **Optional scene** is a side scene. It can **return to this choice** (the menu is shown again) or **continue the story after the choice**. The exporter adds a “Continue” option only when every branch at that message is an optional scene.
+- **Availability conditions.** For each story character, enable a condition and choose a minimum trust level. All checked conditions must be met. In the exported menu the branch receives `"Branch name" if trust >= minimum`. When the requirements are not met, the branch stays visible in the menu as a greyed-out, disabled button that the player cannot select.
 - The note at the bottom of the feed after the branch messages shows the branch type and what happens after it. For example, it names the parent branch where the story will continue or where the choice will be shown again.
-- Buttons under a message switch branches: only one continuation branch is open at each node. The active button is filled with the branch color.
-- To collapse open branches, click the branching message itself (not a button or an action). Text selection still works: if a selection remains after the click, collapsing does not happen.
+- The feed shows the **whole chronology of the chosen route**, not only the currently open branch. After the exit note of a branch that joins its parent, the parent's remaining messages are shown below, then the parent's own exit note if it also joins, and so on up to the root. Earlier messages are never hidden. For example, on the route Main → Cafe → Tea the feed shows Main, then Cafe, then Tea, followed by the remaining Cafe messages and finally the remaining Main messages.
+- Each continuous piece of a branch is enclosed in a rounded **frame in the branch color** with the branch name at the top. Messages of Cafe have a brown frame, messages of Tea have a yellow frame; when the route returns to Cafe after Tea, its remaining messages get their own Cafe-colored frame. Branch buttons and selected-message controls stay inside the frame of their message.
+- Buttons under a message switch branches: only one continuation branch is open at each node. The active button is filled with the branch color and a chevron-up. Click it again to collapse that branch; click another branch button to close the current branch and open the new one.
+- Clicking a branch in the **left sidebar** jumps the feed to that branch's anchor message (or to the first root message for the main branch), not to the bottom of the story.
+- To collapse open branches, click the active branch button or the branching message itself. Text selection still works: if a selection remains after clicking the message, collapsing does not happen.
 - A nested branch is created in the same way: click “Branch” on a message inside an already open branch.
 - Rename a branch or change its color, type or ending via the pencil next to the current branch title, or “…” in the left list → “Configure branch…”.
 - Delete a branch via “…” → “Delete branch”, or “Configure branch…” → “Delete branch”. Nested branches and their messages are deleted with it after confirmation.
@@ -153,7 +179,7 @@ If an older `data.json` still has a Cyrillic role, the app opens the data but bl
 
 ## Import into Ren’Py (.rpy)
 
-Click **“Import into Ren’Py”** in the main window header. A dialog opens with a preview of the future `.rpy`, counters for characters, branches and messages, and the checkbox “Add `label start` (for a new project)”.
+Click **“Import into Ren’Py”** in the main window header. A dialog opens with two matching rounded preview buttons for the story and relationship files, counters for characters, branches and messages, two file checkboxes, and the checkbox “Add `label start` (for a new project)”.
 
 ![Ren’Py import dialog with a .rpy preview](docs/screenshots/en/rpy-export.png)
 
@@ -166,6 +192,15 @@ Click **“Import into Ren’Py”** in the main window header. A dialog opens w
   ```
 
   The `define` name comes from “Role or caption”, the display name from “Name”, and the color from the character’s color. The glyph and human-readable caption are not transferred to `.rpy`: the standard `Character` does not display them. If a character was deleted after sending messages, the exporter creates a separate `define` from the saved snapshot; if its role collides with a new character, a suffix is added (`spark_2`) so the lines never get mixed up.
+
+  The **main hero** is different: the editor keeps a placeholder name (for example, «ГГ»), while the exported script uses a dynamic name:
+
+  ```renpy
+  default renpad_player_name = "ГГ"
+  define hero = Character("[renpad_player_name]", who_color="#A63E56")
+  ```
+
+  If a message is marked with the player-name prompt, the generated script asks for the name at that point with `renpy.input`.
 - **Messages.** Every message becomes a say statement:
 
   ```renpy
@@ -173,6 +208,14 @@ Click **“Import into Ren’Py”** in the main window header. A dialog opens w
   ```
 
   Quotes, backslashes, newlines, `[`, `{` and `%` are escaped so plain text cannot turn into Ren’Py interpolation or text tags. See the [Ren’Py text documentation](https://www.renpy.org/doc/html/text.html) for these characters.
+
+  **Relationship effects** are emitted after the say statement and before a menu attached to the same message:
+
+  ```renpy
+  $ renpad_trust_yuki = min(7, renpad_trust_yuki + 2)
+  ```
+
+  The value is clamped at the story character's maximum, and only positive increases can be configured.
 - **Branches.** A branching message produces a `menu` with one choice per branch. Each choice jumps to its own label:
 
   ```renpy
@@ -197,6 +240,22 @@ Click **“Import into Ren’Py”** in the main window header. A dialog opens w
 
   Unlike the editor, Ren’Py executes only the selected choice. The bodies of other branches are not inlined into `menu`; only jumps to their labels are generated. Service comments (`# Characters`, `# Branch: …`) and the “Continue” caption follow the active interface language: English mode writes `# Generated by RenPad.` and `"Continue"`, while Russian mode writes the Russian equivalents.
 
+  **Availability conditions** become menu conditions:
+
+  ```renpy
+  menu:
+      "Cafe" if renpad_trust_yuki >= 4 and renpad_trust_kit >= 2:
+          jump renpad_branch_1
+  ```
+
+  When at least one branch has a nonzero requirement, the exported story starts with:
+
+  ```renpy
+  define config.menu_include_disabled = True
+  ```
+
+  This is the standard Ren’Py setting (available since 7.1.2) that keeps unsatisfied `if` choices visible as disabled buttons. A branch can be selected only when all of its requirements are satisfied. The setting applies to conditional menu choices in the generated story as a whole.
+
 ### Branch Types, Endings and “Continue”
 
 The branch dialog controls where a branch leads after its own messages. The exporter turns every ending into an explicit Ren’Py jump:
@@ -206,7 +265,7 @@ The branch dialog controls where a branch leads after its own messages. The expo
 - **Optional scene → Return to this choice** — `jump` returns to a dedicated menu label. The message that introduced the choice is not replayed.
 - **Optional scene → Continue the story after the choice** — `jump` goes to the parent branch’s continuation after the choice.
 
-The menu gets an automatic **“Continue”** choice (Russian UI: “Продолжить”) **only when every branch at that message is an optional scene**. If at least one story branch exists, no automatic Continue is added: that branch is itself a way forward. For example, two optional scenes can produce:
+The menu gets an automatic **“Continue”** choice (Russian UI: “Продолжить”) **when every branch at that message is an optional scene**. If all story branches at the message have availability conditions, a fallback Continue is added with the opposite condition, so the menu is never empty when none of the story branches is available. With disabled choices shown, that fallback Continue can also be visible but inactive while another story branch is available. For example, two optional scenes can produce:
 
 ```renpy
 label renpad_root_choice_2:
@@ -228,6 +287,18 @@ label renpad_root_after_2:
 
 Here both scenes return to the choice. If an optional scene is set to continue the story instead, its final instruction is `jump renpad_root_after_2`. Story branches are not offered with an extra Continue option; the player picks one of them, and each selected branch reaches the continuation or ending encoded by its own type and ending.
 
+With gated story branches, the fallback looks like this:
+
+```renpy
+menu:
+    "Cafe" if renpad_trust_yuki >= 4:
+        jump renpad_branch_1
+    "Continue" if not ((renpad_trust_yuki >= 4)):
+        jump renpad_root_after_2
+```
+
+So the player cannot get stuck if the only story branches are locked.
+
 If there are no messages after the choice, “Continue” ends the story, and an optional scene that continues the story also returns to the parent’s ending. Nested branches return to their direct parent’s continuation or exit, so at the top level this means the common main story. An empty branch receives `pass` followed by its ending instruction (`jump` or `return`) so its label remains valid.
 
 ### Labels and Entry Point
@@ -244,22 +315,33 @@ The generated file follows the same tree order as the sidebar. Labels are number
 
   or `call renpad_root` if control should return to the caller after the story.
 
+### Two Files: Story and Relationships
+
+The export dialog has two independent file checkboxes:
+
+- **Story** — `renpad_story.rpy` (or the name you choose). It contains character definitions, the hero's dynamic name, dialogue, branches, effects, conditions, the name input and `label start`.
+- **Characters and relationships** — by default `renpad_relationships.rpy`. It contains the `default` trust variables and maximum constants for story characters. This checkbox is disabled when the project has no story characters.
+
+With both boxes checked, the story file expects the relationship variables from the second file, so keep both files in the project's `game/` folder. If the story actually uses relationship effects or conditions and is exported without the relationship file, the dialog shows a warning. Story-only export has no dependency when the project has no story characters or the story does not reference trust variables.
+
+Only the relationship file can be exported to update trust defaults and maximums without rewriting the story. Both files are written atomically, and a second file for a story named `renpad_story.rpy` is named `renpad_relationships.rpy`; for another base name it becomes `<name>_relationships.rpy`.
+
 ### What Is Not Exported
 
-The export is intentionally limited to text and branches. The `.rpy` contains no:
+The export is intentionally limited to the generated dialogue, branches, characters, trust variables and conditions. The `.rpy` contains no:
 
 - backgrounds, sprites, images or avatars;
 - music, sound effects or voice;
 - custom screens, fonts, choice-button colors or app styling;
-- variables, conditions, transitions, animations or arbitrary Python code.
+- arbitrary variables, custom conditions, transitions, animations or arbitrary Python code outside the generated relationship and branch system.
 
-Branch colors and character glyphs are features of the RenPad interface and are not carried into a standard Ren’Py script. The generated `.rpy` uses Ren’Py’s default look and contains only `define`, `label`, say statements, `menu`, `jump`, `return` and `pass`.
+Branch colors and character glyphs are features of the RenPad interface and are not carried into a standard Ren’Py script. The generated files use Ren’Py’s default look and contain `define`, `default`, `label`, say statements, `menu` with conditions, `jump`, `return`, `pass`, the `define config.menu_include_disabled = True` setting for relationship-gated choices, and generated Python assignments for relationship effects and name input. No custom Ren’Py screens are generated; if you want an on-screen relationship display, add it to the Ren’Py project separately.
 
 ### Errors and Saving
 
 - If an active character has an invalid role (for example, a leftover from an older app version), the “Save .rpy…” button is disabled, the dialog lists the problem, and “Fix characters” opens the character window.
-- The file is written atomically as UTF-8: a temporary `.tmp`, `fsync`, then replacement of the target. If writing fails, the dialog shows the error instead of pretending the file was saved.
-- After a successful save you can click “Save again”, or change the `start` checkbox and build another variant.
+- Each selected file is written atomically as UTF-8: a temporary `.tmp`, `fsync`, then replacement of the target. If writing fails, the dialog shows the error instead of pretending the files were saved.
+- After a successful save you can click “Save again”, or change the checkboxes and build another variant.
 - The `.rpy` extension is added automatically if you omit it in the save dialog.
 
 ## Data Storage
@@ -274,18 +356,29 @@ The path can be overridden with `--data-dir` or the `RENPAD_DATA_DIR` environmen
 
 The interface language is stored in `settings.json` in the same folder: `{"language": "en"}` or `{"language": "ru"}`. English is used when the file is missing or contains an unsupported value. The file is written atomically and preserves any additional keys.
 
-The file format is version `2` and has three main lists. The root branch and every other branch record their type and ending:
+The file format is version `3` and has three main lists. Characters record their type and, for story characters, maximum trust; branches record type, ending and entry conditions; messages record effects and the player-name prompt:
 
 ```json
 {
-  "version": 2,
+  "version": 3,
   "characters": [
     {
       "id": "ch_…",
       "name": "Beacon",
       "role": "beacon",
       "color": "#3F7C85",
-      "glyph": "moon"
+      "glyph": "moon",
+      "kind": "character",
+      "max_trust": 0
+    },
+    {
+      "id": "ch_yuki",
+      "name": "Yuki",
+      "role": "yuki",
+      "color": "#B95474",
+      "glyph": "leaf",
+      "kind": "story",
+      "max_trust": 7
     }
   ],
   "branches": [
@@ -296,7 +389,8 @@ The file format is version `2` and has three main lists. The root branch and eve
       "parent_branch_id": null,
       "anchor_message_id": null,
       "kind": "story",
-      "ending": "end"
+      "ending": "end",
+      "conditions": []
     },
     {
       "id": "br_…",
@@ -305,7 +399,10 @@ The file format is version `2` and has three main lists. The root branch and eve
       "parent_branch_id": "root",
       "anchor_message_id": "msg_…",
       "kind": "optional",
-      "ending": "join"
+      "ending": "join",
+      "conditions": [
+        {"character_id": "ch_yuki", "min_trust": 4}
+      ]
     }
   ],
   "messages": [
@@ -323,7 +420,11 @@ The file format is version `2` and has three main lists. The root branch and eve
       },
       "text": "The salt wind stings our faces…",
       "created_at": "2026-12-30T15:31:02+00:00",
-      "edited_at": null
+      "edited_at": null,
+      "effects": [
+        {"character_id": "ch_yuki", "amount": 2}
+      ],
+      "prompt_player_name": false
     }
   ]
 }
@@ -333,19 +434,22 @@ Tree structure:
 
 - `branches` is the branch tree; the root branch has `id = "root"`, others have `parent_branch_id` and `anchor_message_id`, the message after which the branch starts;
 - `kind` is `story` or `optional`; `ending` is `end` (story branch only), `choice` (optional scene only) or `join` (either type). `join` continues the parent branch after the choice; `choice` returns to the choice menu; `end` ends the story;
+- for characters, `kind` is `character`, `protagonist` or `story`; only a `story` character has `max_trust` greater than 0 (from 1 to 99). There can be at most one `protagonist`;
+- `conditions` on a branch is a list of `{"character_id", "min_trust"}` requirements for story characters; all requirements must be met;
+- `effects` on a message is a list of positive `{"character_id", "amount"}` increases for story characters; `prompt_player_name` is true on the message after which the player enters the main hero's name;
 - messages inside one branch form a linear chain via `parent_id`; the first message of a branch points to its `anchor_message_id`;
 - `author` in a message is a snapshot of the author card; it stays even if the character is deleted;
 - `role` is the Latin identifier used for `define` in Ren’Py; active characters have unique roles (case-insensitive). Legacy data with a Cyrillic role still loads, but must be fixed before export to `.rpy`;
 - `edited_at` is filled in when the message is edited;
 - story text, names and branch names are user content and are not translated when the interface language changes.
 
-Files written by version 1 of RenPad are upgraded automatically on first load: the new fields default to `story` + `end`. Files saved by RenPad 1.1 use format version 2 and cannot be opened by RenPad 1.0.0.
+Files written by earlier versions are upgraded automatically on first load: characters default to `character` with no trust, branches to `story` + `end`, messages to no effects and no name prompt. Files saved by the current version use format version 3 and cannot be opened by released RenPad 1.0.x or 1.1.x. An intermediate draft format 4 with a branch-visibility flag is also accepted: the flag is ignored and the file is saved as format 3.
 
 Saving is atomic: the data is written and `fsync`-ed to a temporary `data.json.tmp`, then `os.replace` moves it over `data.json`. A sent message therefore never leaves a half-written file. If `data.json` is corrupted or has an unknown version, the app backs it up as `data.corrupt-YYYYMMDD-HHMMSS.json`, starts a new workspace and shows a notice. A single running instance always keeps the file consistent. Two copies running concurrently against the same data folder are not synchronized — use a separate `--data-dir` for a second profile.
 
 ## Vector Graphics
 
-- `renpad/icons.py` — 33 SVG icons: branch, send, copy, edit, characters, `.rpy` file, language globe, trash, palette, character glyphs, warnings and more. Each icon is a set of SVG paths rendered in the required color and size, including High DPI.
+- `renpad/icons.py` — 34 SVG icons: branch, send, copy, edit, characters, `.rpy` file, language globe, heart, trash, palette, character glyphs, warnings and more. Each icon is a set of SVG paths rendered in the required color and size, including High DPI.
 - `renpad/widgets.py` — vector avatars (colored circle + glyph), logo, color dots, branch connector and message cards (drawn in `paintEvent`).
 - `renpad/chat.py` — feed background with a dot grid and soft color spots, empty-state illustration, empty-branch hint and the note showing where the current branch leads.
 - `renpad/dialogs.py` — vector color swatches with a checkmark, glyph buttons, confirmation badges.
@@ -363,24 +467,27 @@ Branch heading colors are computed by `readable_on()`: if the branch color has i
 | `LICENSE` | MIT license text for the project’s original materials. |
 | `README.md`, `README_RU.md` | English and Russian documentation. |
 | `renpad/app.py` | CLI, data-folder selection, `QApplication` creation, main-window startup. |
-| `renpad/storage.py` | `Character`, `Branch`, `Message`, the `Store`, validation, atomic saving and recovery. |
+| `renpad/storage.py` | `Character`, `Branch`, `Message`, the `Store`, character types, trust effects, branch conditions, schema migration, validation, atomic saving and recovery. |
 | `renpad/theme.py` | Palette, fonts, QSS, contrast calculations for headings and disabled controls. |
 | `renpad/icons.py` | SVG icons and the application icon. |
 | `renpad/i18n.py` | English source strings, the Russian translation catalog, plurals, language setting load/save, missing-translation diagnostics. Pure Python, shared by the UI, storage and exporter. |
-| `renpad/widgets.py` | Vector primitives, `ElidedLabel`, `FlowLayout`, message card, branch buttons, character picker, toast. |
+| `renpad/widgets.py` | Vector primitives, `ElidedLabel`, `FlowLayout`, message card with relationship-effect caption, selection and heart action, numeric field with explicit vector step buttons, branch buttons, character picker, toast. |
 | `renpad/sidebar.py` | Dark sidebar with all branches and the current-branch header. |
-| `renpad/chat.py` | Scrollable feed, branch buttons, empty states and the branch-exit note. |
+| `renpad/chat.py` | Scrollable feed of branch-coloured route frames, message selection, command plus/card, branch buttons, empty states and branch-exit notes. |
 | `renpad/composer.py` | Input panel: author, text, send button, branch context. |
-| `renpad/dialogs.py` | Character window, branch creation/editing dialog, confirmations. |
+| `renpad/dialogs.py` | Character window, branch creation/editing dialog with conditions, relationships-only message effects dialog, confirmations. |
 | `renpad/main_window.py` | Main window and wiring between components. |
-| `renpad/rpy_export.py` | Standalone `.rpy` generator: `define`, escaping, labels, `menu`, story/optional branch endings, “Continue”, return-to-choice, synthetic authors, atomic writing. Has no Qt dependency. |
-| `renpad/rpy_dialog.py` | “Import into Ren’Py” window: preview, checks, `start` checkbox, file selection and saving. |
+| `renpad/rpy_export.py` | Standalone `.rpy` generator: `define`, `default`, disabled relationship-gated menu choices, escaping, labels, `menu`, story/optional endings, conditions, relationship effects, name input, return-to-choice, the optional relationship-variables file, synthetic authors, atomic writing. Has no Qt dependency. |
+| `renpad/rpy_dialog.py` | “Import into Ren’Py” window: rounded story/relationship preview buttons, file checkboxes, checks, `start` checkbox, file selection and saving. |
+| `renpad/relationships.py` | Pure-Python relationship snapshots along the route displayed in the editor, including contributions outside the open route. |
+| `renpad/relationship_panel.py` | Right-hand relationship panel with avatars, numeric values, progress bars and branch-coloured links to source messages. |
 | `renpad/demo.py` | Demo story for `--demo` in English and Russian. |
 | `renpad/utils.py` | Localized date formatting and text shortening. |
-| `tests/test_storage.py` | 25 tests for the model, saving, branch types and endings, schema migration, branch-tree ordering, message deletion and relinking, characters, Latin roles and file recovery. |
-| `tests/test_rpy_export.py` | 25 tests for the `.rpy` generator: characters, escaping, `menu`, “Continue” rules, story and optional endings, return-to-choice, nested join, hierarchy order and label numbering, deleted authors, validation, atomic writing. |
+| `tests/test_storage.py` | 33 tests for the model, saving, character types and trust, effects and name prompts, branch types, endings and conditions, chronological join routes, schema migration, branch-tree ordering, message deletion and relinking, Latin roles and file recovery. |
+| `tests/test_rpy_export.py` | 30 tests for the `.rpy` generator: characters, protagonist name input, relationship effects, conditional menus and disabled gated choices, fallback Continue, story and optional endings, return-to-choice, hierarchy order and label numbering, relationship variables, deleted authors, validation, atomic writing. |
 | `tests/test_i18n.py` | 9 tests for the language core: English source strings, Russian catalog coverage and placeholders, plurals, settings round-trip, language-specific seeds/demo, English `.rpy`, localized dates. |
-| `tests/test_ui.py` | 31 interface tests: sending, copying, editing, deleting messages (including attached branches), branch types and endings, exit note, sidebar tree placement, scrolling, roles, import dialog, header buttons, English UI and switching EN ↔ RU. |
+| `tests/test_ui.py` | 46 interface tests: sending, copying, editing, deleting messages, character types, step-button fields, effects and their card captions, the name-prompt command and its plus menu, relationship panel with progress and source links, sidebar jump-to-branch, active branch button collapse, branch frames and continuation tails, branch types, endings, conditions, rounded export preview buttons, export file checkboxes, import dialog, English UI and switching EN ↔ RU. |
+| `tests/test_relationships.py` | 3 tests for relationship values along the displayed route, maximum clamping, selected-message limits and hidden sources. |
 | `RenPad.spec`, `requirements-build.txt` | PyInstaller specification and build-only dependency pins. |
 | `assets/renpad.ico`, `assets/version_info.txt` | Windows application icon and version resource used by the build. |
 | `tools/build_release.ps1`, `tools/make_release_zip.py` | Portable release build/staging and standards-compliant ZIP creation. |
@@ -404,13 +511,19 @@ What is covered:
 - branch types and endings, valid/invalid combinations, saving/reloading them and automatic migration of version 1 files;
 - nested branches stay directly under their parent in the sidebar even when they were created after sibling branches;
 - deleting a message reconnects the chain, cascades branches attached to it and switches away from an open branch that was removed;
+- character types, the single-main-hero rule, maximum trust, the version 2 → 3 migration and the interim format 4 draft loading as the current format;
+- positive message effects, the player-name prompt, branch-condition validation and cleanup when a character is deleted;
+- relationship-gated menu choices stay visible as disabled buttons via `define config.menu_include_disabled = True`; the setting is omitted when no real trust requirement exists;
+- the chronological route with join tails, continuation frames in branch colors, and the rule that a story ending stops the route;
+- the relationship-effect caption on message cards;
+- relationship values along the displayed route, clamping at the maximum, selected-message limits and hidden sources;
 - deleting a branch with its subtree and protecting the root branch;
 - updating author snapshots when a character is edited and preserving snapshots after deletion;
 - validating the role as a Latin identifier: Cyrillic, spaces, hyphens, a leading digit, keywords and Ren’Py reserved names are rejected; case-insensitive role duplicates are forbidden;
 - recovering from corrupted JSON with a backup copy;
 - sending via the button and `Enter`, `Shift+Enter`, choosing the author;
 - copying to the clipboard, editing, cancelling and rejecting empty text in the editor;
-- switching branches with buttons, collapsing by clicking a message, sidebar navigation, updating the list after branch creation;
+- switching branches with buttons, collapsing an active branch both by its button and by clicking a message, sidebar navigation, updating the list after branch creation;
 - no blank tail below the feed and recalculating composer width when the window narrows;
 - creating, editing and deleting characters and branches in their windows, including validation errors;
 - generating `define` from role, name and color; escaping quotes, slashes, brackets, braces and percent signs;
@@ -426,13 +539,17 @@ What is covered:
 - switching the interface with the header button while preserving the current branch, selected author and unsent draft;
 - blocking the language switch while the Characters window is open, then reopening that window in the new language;
 - English UI labels/actions and English `.rpy` preview, plus `--version` smoke checks.
+- the relationships-only heart dialog, message command plus/menu/card, numeric step buttons, relationship panel with avatars, progress bars and colored source links, branch condition dialog and separate story/relationship export files.
+- the effect caption, the active branch button toggle, the sidebar jump to the branch anchor and the rounded preview buttons.
 
 ### Verified
 
 - Python 3.12.8, PyQt5 5.15.11, Windows;
-- 90 tests: 25 storage, 25 `.rpy` generator, 9 i18n, 31 UI — all passing;
+- 121 tests: 33 storage, 30 `.rpy` generator, 9 i18n, 46 UI, 3 relationship-state tests — all passing;
 - the app launches normally (`python main.py`), in demo mode and with an overridden data folder;
-- generated `.rpy` files are covered by text-level tests; in addition, an export with story-branch joins and optional-scene returns was imported into a real Ren’Py project and played through successfully;
+- the portable Windows build for 1.2.0 was assembled with PyInstaller 6.16.0: `RenPad.exe` starts from `release/RenPad`, creates schema 3 data in an isolated folder, and the ZIP contains the executable, `_internal`, documentation and licenses;
+- generated `.rpy` files are covered by text-level tests; an earlier export with story-branch joins and optional-scene returns was imported into a real Ren’Py project and played through successfully;
+- the new protagonist name input, relationship variables, message effects and conditional menus are covered by automated tests and preview checks, but have not yet been manually played through in a real Ren’Py project;
 - the Ren’Py CLI/SDK is not installed in the automated test environment, so `renpy lint` is not part of the automated run; generated files are checked against the Ren’Py documentation.
 
 ## Licenses

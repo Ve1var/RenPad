@@ -17,7 +17,7 @@ from PyQt5.QtWidgets import (
 from . import theme
 from .chat import ChatView
 from .composer import ComposerPanel
-from .dialogs import BranchDialog, CharacterDialog, ChoiceDialog
+from .dialogs import BranchDialog, CharacterDialog, ChoiceDialog, MessageOptionsDialog
 from .icons import app_icon, svg_icon
 from .i18n import (
     get_language,
@@ -28,6 +28,7 @@ from .i18n import (
     tr,
 )
 from .rpy_dialog import RpyExportDialog
+from .relationship_panel import RelationshipPanel
 from .sidebar import HeaderBar, SidebarPanel
 from .storage import ROOT_BRANCH_ID, StoreError
 from .utils import shorten
@@ -42,6 +43,7 @@ class MainWindow(QMainWindow):
         self.current_author_id: Optional[str] = (
             store.characters[0].id if store.characters else None
         )
+        self.selected_message_id: Optional[str] = None
         self._characters_dialog: Optional[CharacterDialog] = None
 
         self.setWindowTitle(tr("RenPad — branching dialogues"))
@@ -77,6 +79,9 @@ class MainWindow(QMainWindow):
         self.composer = ComposerPanel(self.main_area)
         main_layout.addWidget(self.composer)
         root_layout.addWidget(self.main_area, 1)
+        self.relationship_panel = RelationshipPanel(central)
+        self.relationship_panel.hide()
+        root_layout.addWidget(self.relationship_panel)
 
         self.setCentralWidget(central)
         self.toast = Toast(central)
@@ -91,11 +96,16 @@ class MainWindow(QMainWindow):
         self.header.importRequested.connect(self.open_rpy_export)
         self.header.languageRequested.connect(self._on_language_requested)
 
-        self.chat.branchChipRequested.connect(self.select_branch)
+        self.chat.branchChipRequested.connect(self.activate_branch_chip)
         self.chat.collapseRequested.connect(self.collapse_at_message)
         self.chat.branchRequested.connect(self.create_branch_from)
         self.chat.saveEditRequested.connect(self.save_message_edit)
         self.chat.deleteRequested.connect(self.delete_message_with_confirmation)
+        self.chat.selectionRequested.connect(self.select_message)
+        self.chat.relationshipRequested.connect(self.edit_message_options)
+        self.chat.commandMenuRequested.connect(self.show_message_commands)
+        self.chat.playerNamePromptToggled.connect(self._set_player_name_prompt)
+        self.relationship_panel.messageRequested.connect(self.open_message_from_panel)
         self.chat.copied.connect(
             lambda _message_id: self.show_toast(
                 tr("Message text copied"), icon_name="copy"
@@ -128,12 +138,26 @@ class MainWindow(QMainWindow):
         self.sidebar.set_state(self.store, self.current_branch_id)
         self.sidebar.set_characters_count(len(self.store.characters))
         self.sidebar.set_data_path(str(self.store.path))
+        visible = self.store.visible_route_messages(self.current_branch_id)
+        if self.selected_message_id is not None and self.selected_message_id not in {
+            message.id for message in visible
+        }:
+            self.selected_message_id = None
+        relation_available = bool(self.store.story_characters())
         self.chat.render(
             self.store,
             self.current_branch_id,
             scroll=scroll,
             anchor_id=anchor_id,
+            selected_message_id=self.selected_message_id,
+            relationship_available=relation_available,
         )
+        has_relationships = bool(self.store.story_characters())
+        self.relationship_panel.setVisible(has_relationships)
+        if has_relationships:
+            self.relationship_panel.set_state(
+                self.store, self.current_branch_id, self.selected_message_id
+            )
         if self.toast.isVisible():
             self._position_toast()
 
@@ -146,15 +170,122 @@ class MainWindow(QMainWindow):
             self.current_author_id = author_id
 
     # ------------------------------------------------------------------ навигация по веткам
+    def _branch_landing_message(self, branch) -> Optional[str]:
+        if branch.anchor_message_id is not None:
+            return branch.anchor_message_id
+        messages = self.store.branch_messages(branch.id)
+        return messages[0].id if messages else None
+
     def select_branch(self, branch_id: str) -> None:
         try:
-            self.store.get_branch(branch_id)
+            branch = self.store.get_branch(branch_id)
         except StoreError:
             return
         self.current_branch_id = branch_id
-        self.refresh(scroll="bottom")
+        self.selected_message_id = None
+        landing_message_id = self._branch_landing_message(branch)
+        self.refresh(
+            scroll="anchor" if landing_message_id else "top",
+            anchor_id=landing_message_id,
+        )
         if self.store.characters:
             self.composer.focus_input()
+
+    def activate_branch_chip(self, branch_id: str) -> None:
+        """Open a branch from its button, or collapse it when already open."""
+        try:
+            branch = self.store.get_branch(branch_id)
+        except StoreError:
+            return
+        _blocks, active_children = self.store.visible_route(self.current_branch_id)
+        if (
+            branch.anchor_message_id is not None
+            and active_children.get(branch.anchor_message_id) == branch_id
+        ):
+            self.collapse_at_message(branch.anchor_message_id)
+        else:
+            self.select_branch(branch_id)
+
+    def select_message(self, message_id: str) -> None:
+        try:
+            self.store.get_message(message_id)
+        except StoreError:
+            return
+        if self.selected_message_id == message_id:
+            return
+        self.selected_message_id = message_id
+        self.chat.set_selected_message(message_id)
+        if self.relationship_panel.isVisible():
+            self.relationship_panel.set_state(
+                self.store, self.current_branch_id, self.selected_message_id
+            )
+
+    def open_message_from_panel(self, message_id: str) -> None:
+        try:
+            message = self.store.get_message(message_id)
+        except StoreError:
+            return
+        self.current_branch_id = message.branch_id
+        self.selected_message_id = message.id
+        self.refresh(scroll="anchor", anchor_id=message.id)
+
+    def edit_message_options(self, message_id: str) -> None:
+        try:
+            self.store.get_message(message_id)
+            dialog = MessageOptionsDialog(self.store, message_id, self)
+        except StoreError as exc:
+            self.show_toast(str(exc), icon_name="warning")
+            return
+        if dialog.exec_() != QDialog.Accepted:
+            return
+        self.selected_message_id = message_id
+        self.refresh(scroll="keep")
+
+    def show_message_commands(self, message_id: str, global_position: QPoint) -> None:
+        """Open the command picker for the selected message."""
+        try:
+            message = self.store.get_message(message_id)
+        except StoreError as exc:
+            self.show_toast(str(exc), icon_name="warning")
+            return
+        menu = QMenu(self)
+        menu.setToolTipsVisible(True)
+        action = menu.addAction(
+            svg_icon("user", theme.DANGER, 15),
+            tr("Ask for the player's name after this message"),
+        )
+        action.setCheckable(True)
+        action.setChecked(message.prompt_player_name)
+        if self.store.protagonist() is None:
+            action.setEnabled(False)
+            action.setToolTip(
+                tr("Create a main character before asking for the player’s name.")
+            )
+        chosen = menu.exec_(global_position)
+        if chosen is action:
+            self._set_player_name_prompt(message_id, action.isChecked())
+
+    def _set_player_name_prompt(self, message_id: str, enabled: bool) -> None:
+        """Add or remove the player-name command without touching effects."""
+        try:
+            message = self.store.get_message(message_id)
+            effects = {
+                effect["character_id"]: effect["amount"]
+                for effect in message.effects
+            }
+            self.store.set_message_options(message_id, effects, bool(enabled))
+        except StoreError as exc:
+            self.show_toast(str(exc), icon_name="warning")
+            return
+        except OSError:
+            self.show_toast(
+                tr("Could not save data to disk. Check access to the data folder."),
+                icon_name="warning",
+            )
+            return
+        self.selected_message_id = message_id
+        self.refresh(scroll="keep")
+        self.show_toast(tr("Changes saved"))
 
     def collapse_at_message(self, message_id: str) -> None:
         """Клик по сообщению-развилке скрывает раскрытые под ним ветки."""
@@ -162,7 +293,7 @@ class MainWindow(QMainWindow):
             message = self.store.get_message(message_id)
         except StoreError:
             return
-        _visible, active_children = self.store.visible_chain(self.current_branch_id)
+        _blocks, active_children = self.store.visible_route(self.current_branch_id)
         if message_id not in active_children:
             return
         self.current_branch_id = message.branch_id
@@ -284,6 +415,7 @@ class MainWindow(QMainWindow):
         if dialog.exec_() != QDialog.Accepted or not dialog.result_branch_id:
             return
         self.current_branch_id = dialog.result_branch_id
+        self.selected_message_id = None
         self.refresh(scroll="bottom")
         self.show_toast(tr("Branch created and saved"))
         if self.store.characters:

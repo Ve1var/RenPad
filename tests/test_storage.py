@@ -17,7 +17,12 @@ from renpad.storage import (
     BRANCH_JOIN,
     BRANCH_OPTIONAL,
     BRANCH_STORY,
+    CHARACTER_NORMAL,
+    CHARACTER_PROTAGONIST,
+    CHARACTER_STORY,
     ROOT_BRANCH_ID,
+    ROUTE_EXIT,
+    ROUTE_MESSAGES,
     CorruptDataError,
     Store,
     StoreError,
@@ -58,7 +63,7 @@ class StorageTestCase(unittest.TestCase):
         self.assertEqual(self.store.messages, [])
         self.assertEqual(self.store.get_branch(ROOT_BRANCH_ID).parent_branch_id, None)
         raw = self._raw()
-        self.assertEqual(raw["version"], 2)
+        self.assertEqual(raw["version"], 3)
         self.assertEqual(self.store.get_branch(ROOT_BRANCH_ID).kind, BRANCH_STORY)
         self.assertEqual(self.store.get_branch(ROOT_BRANCH_ID).ending, BRANCH_END)
         self.assertEqual(len(raw["characters"]), 2)
@@ -234,6 +239,94 @@ class StorageTestCase(unittest.TestCase):
             [first, anchor],
         )
 
+    def test_visible_route_adds_join_tails_as_separate_coloured_sections(self) -> None:
+        first = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Начало")
+        anchor = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Кафе?")
+        tail = self.store.add_message(ROOT_BRANCH_ID, self.bob.id, "После кафе")
+        cafe = self.store.create_branch(
+            anchor.id,
+            "Кафе",
+            "#8A5A44",
+            kind=BRANCH_OPTIONAL,
+            ending=BRANCH_JOIN,
+        )
+        c1 = self.store.add_message(cafe.id, self.alice.id, "Чай")
+        c2 = self.store.add_message(cafe.id, self.bob.id, "Кофе")
+        c3 = self.store.add_message(cafe.id, self.alice.id, "Ещё посидим")
+        tea = self.store.create_branch(
+            c2.id,
+            "Чай",
+            "#D9A441",
+            kind=BRANCH_OPTIONAL,
+            ending=BRANCH_JOIN,
+        )
+        t1 = self.store.add_message(tea.id, self.bob.id, "Бергамот")
+
+        blocks, active = self.store.visible_route(tea.id)
+        self.assertEqual(
+            [
+                (block.kind, block.branch.name, [message.id for message in block.messages])
+                for block in blocks
+            ],
+            [
+                (ROUTE_MESSAGES, "Основная ветка", [first.id, anchor.id]),
+                (ROUTE_MESSAGES, "Кафе", [c1.id, c2.id]),
+                (ROUTE_MESSAGES, "Чай", [t1.id]),
+                (ROUTE_EXIT, "Чай", []),
+                (ROUTE_MESSAGES, "Кафе", [c3.id]),
+                (ROUTE_EXIT, "Кафе", []),
+                (ROUTE_MESSAGES, "Основная ветка", [tail.id]),
+            ],
+        )
+        self.assertEqual(active, {anchor.id: cafe.id, c2.id: tea.id})
+        self.assertEqual(
+            [message.id for message in self.store.visible_route_messages(tea.id)],
+            [first.id, anchor.id, c1.id, c2.id, t1.id, c3.id, tail.id],
+        )
+
+    def test_visible_route_stops_when_a_branch_ends_or_returns_to_choice(self) -> None:
+        first = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Начало")
+        anchor = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Развилка")
+        tail = self.store.add_message(ROOT_BRANCH_ID, self.bob.id, "После развилки")
+        parent = self.store.create_branch(
+            anchor.id, "Сцена", "#3F7C85", kind=BRANCH_STORY, ending=BRANCH_END
+        )
+        p1 = self.store.add_message(parent.id, self.alice.id, "В сцене")
+        p2 = self.store.add_message(parent.id, self.bob.id, "Продолжение сцены")
+        child = self.store.create_branch(
+            p1.id, "Реплика", "#B44F70", kind=BRANCH_OPTIONAL, ending=BRANCH_JOIN
+        )
+        c1 = self.store.add_message(child.id, self.alice.id, "Внутри")
+
+        blocks, _active = self.store.visible_route(child.id)
+        self.assertEqual(
+            [message.id for message in self.store.visible_route_messages(child.id)],
+            [first.id, anchor.id, p1.id, c1.id, p2.id],
+        )
+        self.assertEqual(
+            [(block.kind, block.branch.name) for block in blocks],
+            [
+                (ROUTE_MESSAGES, "Основная ветка"),
+                (ROUTE_MESSAGES, "Сцена"),
+                (ROUTE_MESSAGES, "Реплика"),
+                (ROUTE_EXIT, "Реплика"),
+                (ROUTE_MESSAGES, "Сцена"),
+                (ROUTE_EXIT, "Сцена"),
+            ],
+        )
+        self.assertNotIn(tail.id, [message.id for message in self.store.visible_route_messages(child.id)])
+
+        self.store.update_branch(
+            parent.id, kind=BRANCH_OPTIONAL, ending=BRANCH_CHOICE
+        )
+        blocks, _active = self.store.visible_route(child.id)
+        self.assertEqual(
+            [message.id for message in self.store.visible_route_messages(child.id)],
+            [first.id, anchor.id, p1.id, c1.id, p2.id],
+        )
+        self.assertEqual(blocks[-1].kind, ROUTE_EXIT)
+        self.assertEqual(blocks[-1].branch.name, "Сцена")
+
     def test_branch_tree_keeps_children_under_parent_regardless_of_creation_order(self) -> None:
         root_message = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Корень")
         first = self.store.create_branch(root_message.id, "Первая", "#3F7C85")
@@ -334,9 +427,181 @@ class StorageTestCase(unittest.TestCase):
         self.assertEqual((restored.kind, restored.ending), (BRANCH_STORY, BRANCH_END))
         self.assertEqual(len(migrated.messages), 1)
         saved = self._raw()
-        self.assertEqual(saved["version"], 2)
+        self.assertEqual(saved["version"], 3)
         self.assertEqual(saved["branches"][-1]["kind"], BRANCH_STORY)
         self.assertEqual(saved["branches"][-1]["ending"], BRANCH_END)
+
+    def test_version_2_is_migrated_with_character_and_relation_defaults(self) -> None:
+        message = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Развилка")
+        branch = self.store.create_branch(message.id, "Старая ветка", "#3F7C85")
+        raw = self._raw()
+        raw["version"] = 2
+        for character in raw["characters"]:
+            character.pop("kind", None)
+            character.pop("max_trust", None)
+        for item in raw["messages"]:
+            item.pop("effects", None)
+            item.pop("prompt_player_name", None)
+        for item in raw["branches"]:
+            item.pop("conditions", None)
+        (self.data_dir / "data.json").write_text(
+            json.dumps(raw, ensure_ascii=False), encoding="utf-8"
+        )
+        migrated = Store(self.data_dir, seed_if_new=False)
+        self.assertEqual(migrated.get_character(self.alice.id).kind, CHARACTER_NORMAL)
+        self.assertEqual(migrated.get_character(self.alice.id).max_trust, 0)
+        self.assertEqual(migrated.get_message(message.id).effects, [])
+        self.assertFalse(migrated.get_message(message.id).prompt_player_name)
+        self.assertEqual(migrated.get_branch(branch.id).conditions, [])
+        self.assertEqual(self._raw()["version"], 3)
+
+    def test_intermediate_version_4_drops_the_draft_hidden_flag(self) -> None:
+        message = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Развилка")
+        branch = self.store.create_branch(message.id, "Старая ветка", "#3F7C85")
+        raw = self._raw()
+        raw["version"] = 4
+        for item in raw["branches"]:
+            item["hidden"] = True
+        (self.data_dir / "data.json").write_text(
+            json.dumps(raw, ensure_ascii=False), encoding="utf-8"
+        )
+        migrated = Store(self.data_dir, seed_if_new=False)
+        self.assertEqual(migrated.get_branch(branch.id).name, "Старая ветка")
+        self.assertFalse(hasattr(migrated.get_branch(branch.id), "hidden"))
+        saved = self._raw()
+        self.assertEqual(saved["version"], 3)
+        self.assertTrue(all("hidden" not in item for item in saved["branches"]))
+
+    def test_character_kinds_max_trust_and_single_protagonist(self) -> None:
+        hero = self.store.create_character(
+            "ГГ", "hero", "#A63E56", "spark", kind=CHARACTER_PROTAGONIST
+        )
+        yuki = self.store.create_character(
+            "Юки", "yuki", "#B95474", "leaf", kind=CHARACTER_STORY, max_trust=7
+        )
+        self.assertEqual((hero.kind, hero.max_trust), (CHARACTER_PROTAGONIST, 0))
+        self.assertEqual((yuki.kind, yuki.max_trust), (CHARACTER_STORY, 7))
+        self.assertTrue(self.store.protagonist() is hero)
+        with self.assertRaises(ValidationError):
+            self.store.create_character(
+                "Второй ГГ", "hero2", "#3F7C85", kind=CHARACTER_PROTAGONIST
+            )
+        for value in (0, 100):
+            with self.assertRaises(ValidationError):
+                self.store.create_character(
+                    f"Неверный {value}", f"bad{value}", "#3F7C85", kind=CHARACTER_STORY, max_trust=value
+                )
+        updated = self.store.update_character(
+            self.bob.id,
+            self.bob.name,
+            self.bob.role,
+            self.bob.color,
+            self.bob.glyph,
+            kind=CHARACTER_STORY,
+            max_trust=5,
+        )
+        self.assertEqual((updated.kind, updated.max_trust), (CHARACTER_STORY, 5))
+        reloaded = Store(self.data_dir, seed_if_new=False)
+        self.assertEqual(reloaded.get_character(self.bob.id).max_trust, 5)
+        self.assertEqual(reloaded.protagonist().id, hero.id)
+
+    def test_message_effects_name_prompt_and_validation(self) -> None:
+        hero = self.store.create_character(
+            "ГГ", "hero", "#A63E56", kind=CHARACTER_PROTAGONIST
+        )
+        yuki = self.store.create_character(
+            "Юки", "yuki", "#B95474", "leaf", kind=CHARACTER_STORY, max_trust=7
+        )
+        kit = self.store.create_character(
+            "Кит", "kit", "#A63E56", "spark", kind=CHARACTER_STORY, max_trust=5
+        )
+        message = self.store.add_message(ROOT_BRANCH_ID, hero.id, "Привет")
+        updated = self.store.set_message_options(
+            message.id, {kit.id: 2, yuki.id: 1}, True
+        )
+        self.assertEqual(
+            updated.effects,
+            [
+                {"character_id": yuki.id, "amount": 1},
+                {"character_id": kit.id, "amount": 2},
+            ],
+        )
+        self.assertTrue(updated.prompt_player_name)
+        raw = self._raw()["messages"][-1]
+        self.assertEqual(raw["effects"], updated.effects)
+        self.assertTrue(raw["prompt_player_name"])
+        reloaded = Store(self.data_dir, seed_if_new=False)
+        self.assertTrue(reloaded.get_message(message.id).prompt_player_name)
+
+        with self.assertRaises(ValidationError):
+            self.store.set_message_options(message.id, {self.alice.id: 1}, False)
+        with self.assertRaises(ValidationError):
+            self.store.set_message_options(message.id, {yuki.id: 0}, False)
+        with self.assertRaises(ValidationError):
+            self.store.set_message_options(message.id, {yuki.id: 8}, False)
+        with self.assertRaises(ValidationError):
+            self.store.set_message_options(message.id, {"missing": 1}, False)
+
+        no_hero = Store(self.data_dir / "no-hero", seed_if_new=True)
+        plain = no_hero.add_message(ROOT_BRANCH_ID, no_hero.characters[0].id, "Текст")
+        with self.assertRaises(ValidationError):
+            no_hero.set_message_options(plain.id, {}, True)
+        no_hero.set_message_options(plain.id, {}, False)
+
+    def test_branch_conditions_are_saved_and_validated(self) -> None:
+        self.store.create_character(
+            "Юки", "yuki", "#B95474", "leaf", kind=CHARACTER_STORY, max_trust=7
+        )
+        kit = self.store.create_character(
+            "Кит", "kit", "#A63E56", "spark", kind=CHARACTER_STORY, max_trust=5
+        )
+        yuki = self.store.story_characters()[0]
+        anchor = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Развилка")
+        branch = self.store.create_branch(
+            anchor.id,
+            "Кафе",
+            "#8A5A44",
+            conditions={yuki.id: 4, kit.id: 2},
+        )
+        self.assertEqual(
+            branch.conditions,
+            [
+                {"character_id": yuki.id, "min_trust": 4},
+                {"character_id": kit.id, "min_trust": 2},
+            ],
+        )
+        reloaded = Store(self.data_dir, seed_if_new=False)
+        self.assertEqual(reloaded.get_branch(branch.id).conditions, branch.conditions)
+        updated = self.store.update_branch(branch.id, conditions={yuki.id: 6})
+        self.assertEqual(updated.conditions, [{"character_id": yuki.id, "min_trust": 6}])
+        for conditions in (
+            {self.alice.id: 1},
+            {yuki.id: 8},
+            [{"character_id": yuki.id, "min_trust": 1}, {"character_id": yuki.id, "min_trust": 2}],
+        ):
+            with self.subTest(conditions=conditions), self.assertRaises(ValidationError):
+                self.store.update_branch(branch.id, conditions=conditions)
+        with self.assertRaises(ValidationError):
+            self.store.update_branch(ROOT_BRANCH_ID, conditions={yuki.id: 1})
+
+    def test_deleting_characters_removes_effects_conditions_and_prompt(self) -> None:
+        hero = self.store.create_character(
+            "ГГ", "hero", "#A63E56", kind=CHARACTER_PROTAGONIST
+        )
+        yuki = self.store.create_character(
+            "Юки", "yuki", "#B95474", "leaf", kind=CHARACTER_STORY, max_trust=7
+        )
+        message = self.store.add_message(ROOT_BRANCH_ID, hero.id, "Текст")
+        self.store.set_message_options(message.id, {yuki.id: 1}, True)
+        branch = self.store.create_branch(
+            message.id, "Ветка", "#3F7C85", conditions={yuki.id: 2}
+        )
+        self.store.delete_character(yuki.id)
+        self.assertEqual(self.store.get_message(message.id).effects, [])
+        self.assertEqual(self.store.get_branch(branch.id).conditions, [])
+        self.store.set_message_options(message.id, {}, True)
+        self.store.delete_character(hero.id)
+        self.assertFalse(self.store.get_message(message.id).prompt_player_name)
 
     def test_branch_and_character_names_are_unique_case_insensitive(self) -> None:
         root_msg = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Развилка")
@@ -431,7 +696,16 @@ class StorageTestCase(unittest.TestCase):
         ):
             with self.subTest(role=invalid_role), self.assertRaises(ValidationError):
                 self.store.create_character(f"Персонаж {index}", invalid_role, "#CC6447")
-        for reserved in ("class", "for", "menu", "label", "renpy", "Character", "narrator"):
+        for reserved in (
+            "class",
+            "for",
+            "menu",
+            "label",
+            "renpy",
+            "Character",
+            "narrator",
+            "renpad_trust_yuki",
+        ):
             with self.subTest(reserved=reserved), self.assertRaises(ValidationError):
                 self.store.create_character(f"Служебный {reserved}", reserved, "#CC6447")
 

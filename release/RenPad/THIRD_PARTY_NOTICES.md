@@ -1,4 +1,4 @@
-# Third-party notices for RenPad 1.1.2
+# Third-party notices for RenPad 1.2.0
 
 This file accompanies the portable Windows build in this release folder. It lists
 the third-party components included in the packaged application, the license
@@ -15,7 +15,7 @@ The full text is in [`LICENSE`](LICENSE) at the root of the release folder.
 
 | Component | Version | Provider | License | Full text / notice |
 |---|---|---|---|---|
-| RenPad (original materials) | 1.1.2 | Ve1var | MIT | `LICENSE` |
+| RenPad (original materials) | 1.2.0 | Ve1var | MIT | `LICENSE` |
 | PyQt5 | 5.15.11 | Riverbank Computing Limited | GNU GPL v3 (or a commercial license from Riverbank); this release uses it under GPL v3 | `licenses/PyQt5-NOTICE.txt`, `licenses/GPL-3.0.txt` |
 | PyQt5-Qt5 (Qt libraries) | 5.15.2 | The Qt Company and Qt contributors | Primarily GNU LGPL v3; some parts under GPL v3 or other licenses | `licenses/Qt-5.15-NOTICE.txt`, `licenses/Qt-5.15-LICENSE.txt`, `licenses/LGPL-3.0.txt`, `licenses/GPL-3.0.txt` |
 | PyQt5-sip | 12.20.1 | Riverbank Computing Limited | BSD 2-Clause | `licenses/PyQt5-sip-BSD-2-Clause.txt` |
@@ -38,7 +38,7 @@ which include:
 - shipping the full GPL v3 license text (`licenses/GPL-3.0.txt`) and the
   applicable copyright notices;
 - making the **corresponding source code** available to recipients. For this
-  release it is the RenPad source tree at tag `v1.1.2` (including `main.py`,
+  release it is the RenPad source tree at tag `v1.2.0` (including `main.py`,
   `renpad\`, the build files, tests and the scripts used to prepare the release);
   see [`SOURCE_OFFER.md`](SOURCE_OFFER.md);
 - not imposing additional restrictions on recipients' GPL v3 rights, and

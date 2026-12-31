@@ -424,6 +424,128 @@ QPushButton#cardActionDanger:hover {{
 QPushButton#cardActionDanger:pressed {{
     background-color: #F6DDD8;
 }}
+QPushButton#relationButton {{
+    background: transparent;
+    border: 1px solid #E8C9C2;
+    border-radius: 14px;
+    padding: 0;
+}}
+QPushButton#relationButton:hover {{
+    background-color: #FBEDEA;
+    border-color: {DANGER};
+}}
+QPushButton#relationButton:pressed {{
+    background-color: #F6DDD8;
+}}
+QCheckBox#dialogCheck {{
+    color: #33443C;
+    spacing: 8px;
+    font-size: 13px;
+}}
+QFrame#relationshipPanel {{
+    background-color: #F5EFE4;
+    border-left: 1px solid #E3D8C7;
+}}
+QLabel#relationshipCaption {{
+    color: #68776E;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 1px;
+}}
+QLabel#relationshipContext {{
+    color: #46564F;
+    font-size: 12px;
+    font-weight: 600;
+}}
+QLabel#relationshipPoint {{
+    color: #738077;
+    font-size: 11px;
+}}
+QPushButton#relationshipRow {{
+    background: transparent;
+    color: #26352E;
+    border: none;
+    border-radius: 8px;
+    padding: 0;
+}}
+QPushButton#relationshipRow:hover, QPushButton#relationshipRow:checked {{
+    background-color: #E9DFCE;
+}}
+QLabel#relationshipHint {{
+    color: #8A958F;
+    font-size: 10px;
+    padding: 0;
+}}
+QWidget#relationshipDetails {{
+    background: transparent;
+}}
+QLabel#relationshipDetails {{
+    color: #46564F;
+    font-size: 11px;
+    padding: 2px 8px 5px 8px;
+}}
+QLabel#relationshipFootnote {{
+    color: #8A958F;
+    font-size: 10px;
+}}
+QFrame#numberSpin {{
+    background-color: #FFFDF8;
+    border: 1px solid #D8D0C3;
+    border-radius: 8px;
+}}
+QFrame#numberSpin[focused="true"] {{
+    border: 1px solid #467863;
+}}
+QFrame#numberSpin:disabled {{
+    background-color: #F4F0E8;
+    border-color: #E1D9CC;
+}}
+QSpinBox#numberSpinInput {{
+    background: transparent;
+    color: {INK};
+    border: none;
+    padding: 0px 2px;
+    min-height: 28px;
+    font-size: 13px;
+    font-weight: 600;
+}}
+QSpinBox#numberSpinInput:disabled {{
+    color: #A2ADA6;
+}}
+QPushButton#spinStepButton {{
+    background: transparent;
+    border: none;
+    border-radius: 4px;
+    padding: 0px;
+}}
+QPushButton#spinStepButton:hover {{
+    background-color: #EDE4D4;
+}}
+QPushButton#spinStepButton:pressed {{
+    background-color: #DFD3BF;
+}}
+QPushButton#messageCommandAdd {{
+    background-color: #FFFDF8;
+    border: 1px solid #CFC5B5;
+    border-radius: 8px;
+    padding: 0px;
+}}
+QPushButton#messageCommandAdd:hover {{
+    background-color: #F3ECE0;
+    border-color: #467863;
+}}
+QPushButton#messageCommandAdd:pressed {{
+    background-color: #E8DEC9;
+}}
+QPushButton#messageCommandRemove {{
+    background: transparent;
+    border: none;
+    border-radius: 8px;
+    padding: 0px;
+}}
+QPushButton#messageCommandRemove:hover {{
+    background-color: #F4D9D2;
+}}
 QPushButton#cardActionAccent {{
     background: transparent;
     color: #2C6451;
@@ -862,6 +984,29 @@ QPlainTextEdit#rpyPreview {{
     padding: 10px 12px;
     selection-background-color: #3F6B58;
     selection-color: #FFFFFF;
+}}
+QPushButton#previewTabButton {{
+    background-color: #F1EADF;
+    color: #46564F;
+    border: 1px solid #D8D0C3;
+    border-radius: 10px;
+    padding: 7px 14px;
+    font-size: 12px;
+    font-weight: 600;
+}}
+QPushButton#previewTabButton:hover {{
+    background-color: #E8EFE9;
+    border-color: #B8C9BE;
+    color: #26352E;
+}}
+QPushButton#previewTabButton:checked {{
+    background-color: {PINE};
+    color: #FFFDF8;
+    border-color: {PINE};
+}}
+QLabel#messageEffectBadge {{
+    color: {DANGER};
+    padding: 0px;
 }}
 QFrame#rpyErrorPanel {{
     background-color: #FBEDE9;

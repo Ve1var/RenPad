@@ -16,6 +16,7 @@ from PyQt5.QtWidgets import (
     QPlainTextEdit,
     QPushButton,
     QSizePolicy,
+    QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -25,9 +26,12 @@ from .icons import draw_icon, svg_icon
 from .i18n import plural_text, tr
 from .rpy_export import (
     RpyExportError,
+    build_relationships_rpy,
     build_rpy,
     export_stats,
+    relationships_path_for,
     validate_export,
+    write_relationships_rpy,
     write_rpy,
 )
 from .widgets import VectorIcon
@@ -121,7 +125,11 @@ class VectorCheckBox(QWidget):
                 stroke_width=2.2,
             )
         else:
-            border = QColor(theme.PINE if self._hovered or self.hasFocus() else "#BFB3A3")
+            border = QColor(
+                theme.PINE
+                if self.isEnabled() and (self._hovered or self.hasFocus())
+                else "#BFB3A3"
+            )
             painter.setPen(QPen(border, 1.4))
             painter.setBrush(QColor(theme.SURFACE))
             painter.drawRoundedRect(box, 6, 6)
@@ -130,13 +138,75 @@ class VectorCheckBox(QWidget):
             painter.setBrush(Qt.NoBrush)
             painter.drawRoundedRect(box.adjusted(-2.5, -2.5, 2.5, 2.5), 8, 8)
         painter.setFont(theme.make_font(13))
-        painter.setPen(QColor(theme.INK_SOFT))
+        painter.setPen(QColor(theme.INK_SOFT if self.isEnabled() else "#A9B2AC"))
         painter.drawText(
             QRectF(32, 0, max(0, self.width() - 34), self.height()),
             int(Qt.AlignLeft | Qt.AlignVCenter),
             self._text,
         )
         painter.end()
+
+
+class PreviewTabs(QFrame):
+    """Two rounded preview tabs built from ordinary checkable buttons."""
+
+    currentChanged = pyqtSignal(int)
+
+    def __init__(self, parent: Optional[QWidget] = None):
+        super().__init__(parent)
+        self.setObjectName("rpyPreviewTabs")
+        self.setFixedHeight(246)
+        self._current_index = -1
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(6)
+        self._tab_row = QHBoxLayout()
+        self._tab_row.setContentsMargins(0, 0, 0, 0)
+        self._tab_row.setSpacing(6)
+        self._tab_row.addStretch(1)
+        self.buttons: list[QPushButton] = []
+        self.stack = QStackedWidget(self)
+        self.stack.setObjectName("rpyPreviewStack")
+        layout.addLayout(self._tab_row)
+        layout.addWidget(self.stack, 1)
+
+    def addTab(self, widget: QWidget, label: str) -> int:  # noqa: N802
+        index = self.stack.addWidget(widget)
+        button = QPushButton(label, self)
+        button.setObjectName("previewTabButton")
+        button.setCheckable(True)
+        button.setCursor(Qt.PointingHandCursor)
+        button.setFocusPolicy(Qt.TabFocus)
+        button.setAutoDefault(False)
+        button.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        button.clicked.connect(
+            lambda _checked=False, tab_index=index: self.setCurrentIndex(tab_index)
+        )
+        self.buttons.append(button)
+        self._tab_row.insertWidget(self._tab_row.count() - 1, button)
+        if index == 0:
+            self.setCurrentIndex(0)
+        return index
+
+    def count(self) -> int:
+        return self.stack.count()
+
+    def currentIndex(self) -> int:  # noqa: N802
+        return self._current_index
+
+    def currentWidget(self):  # noqa: N802
+        return self.stack.currentWidget()
+
+    def setCurrentIndex(self, index: int) -> None:  # noqa: N802
+        if index < 0 or index >= self.stack.count():
+            return
+        changed = index != self._current_index
+        self._current_index = index
+        self.stack.setCurrentIndex(index)
+        for button_index, button in enumerate(self.buttons):
+            button.setChecked(button_index == index)
+        if changed:
+            self.currentChanged.emit(index)
 
 
 class RpyExportDialog(QDialog):
@@ -192,7 +262,7 @@ class RpyExportDialog(QDialog):
         caption.setFont(theme.make_font(10, QFont.Bold, letter_spacing=1.1))
         layout.addWidget(caption)
         layout.addSpacing(4)
-        title = QLabel(tr("Text and branches — into .rpy"))
+        title = QLabel(tr("Story and relationships — into .rpy"))
         title.setObjectName("dialogTitle")
         title.setFont(theme.make_font(28, QFont.Bold, serif=True))
         title.setWordWrap(True)
@@ -200,8 +270,8 @@ class RpyExportDialog(QDialog):
         layout.addSpacing(4)
         subtitle = QLabel(
             tr(
-                "Only characters, dialogue and choices are transferred. Backgrounds, "
-                "images and sound are not added to the script."
+                "Characters, relationships, dialogue and choices are transferred. "
+                "Backgrounds, images and sound are not added to the script."
             )
         )
         subtitle.setObjectName("dialogSubtitle")
@@ -223,6 +293,31 @@ class RpyExportDialog(QDialog):
         layout.addWidget(stats_panel)
         layout.addSpacing(10)
 
+        files_caption = QLabel(tr("FILES TO EXPORT"))
+        files_caption.setObjectName("fieldLabel")
+        files_caption.setFont(theme.make_font(10, QFont.Bold, letter_spacing=1.0))
+        layout.addWidget(files_caption)
+        layout.addSpacing(3)
+        self.story_checkbox = VectorCheckBox(
+            tr("Story (dialogue, branches, conditions)"), True, self
+        )
+        self.story_checkbox.toggled.connect(self._on_option_changed)
+        layout.addWidget(self.story_checkbox)
+        self.relationships_checkbox = VectorCheckBox(
+            tr("Characters and relationships (trust variables)"),
+            bool(self.store.story_characters()),
+            self,
+        )
+        self.relationships_checkbox.toggled.connect(self._on_option_changed)
+        layout.addWidget(self.relationships_checkbox)
+        self.file_warning_label = QLabel("")
+        self.file_warning_label.setObjectName("errorLabel")
+        self.file_warning_label.setFont(theme.make_font(11))
+        self.file_warning_label.setWordWrap(True)
+        self.file_warning_label.hide()
+        layout.addWidget(self.file_warning_label)
+        layout.addSpacing(6)
+
         self.start_checkbox = VectorCheckBox(
             tr("Add label start (for a new project)"), True, self
         )
@@ -235,7 +330,7 @@ class RpyExportDialog(QDialog):
         preview_caption = QLabel(tr("PREVIEW .RPY"))
         preview_caption.setObjectName("fieldLabel")
         preview_caption.setFont(theme.make_font(10, QFont.Bold, letter_spacing=1.0))
-        preview_note = QLabel(tr("characters · text · branches"))
+        preview_note = QLabel(tr("story · characters · relationships"))
         preview_note.setObjectName("fieldHint")
         preview_note.setFont(theme.make_font(11))
         preview_header.addWidget(preview_caption)
@@ -244,17 +339,27 @@ class RpyExportDialog(QDialog):
         layout.addLayout(preview_header)
         layout.addSpacing(5)
 
-        self.preview = QPlainTextEdit()
-        self.preview.setObjectName("rpyPreview")
-        self.preview.setReadOnly(True)
-        self.preview.setLineWrapMode(QPlainTextEdit.NoWrap)
-        self.preview.setFont(_mono_font())
-        self.preview.setFixedHeight(218)
-        self.preview.setAccessibleName(tr("Ren’Py script preview"))
-        self.preview.setToolTip(
-            tr("The full text of the future .rpy. You can select and copy it.")
+        self.preview_tabs = PreviewTabs()
+        self.story_preview = QPlainTextEdit()
+        self.relationships_preview = QPlainTextEdit()
+        for editor, accessible_name in (
+            (self.story_preview, tr("Ren’Py story script preview")),
+            (self.relationships_preview, tr("Ren’Py relationships script preview")),
+        ):
+            editor.setObjectName("rpyPreview")
+            editor.setReadOnly(True)
+            editor.setLineWrapMode(QPlainTextEdit.NoWrap)
+            editor.setFont(_mono_font())
+            editor.setAccessibleName(accessible_name)
+            editor.setToolTip(
+                tr("The full text of the future .rpy. You can select and copy it.")
+            )
+        self.preview = self.story_preview
+        self.preview_tabs.addTab(self.story_preview, tr("Story"))
+        self.preview_tabs.addTab(
+            self.relationships_preview, tr("Characters and relationships")
         )
-        layout.addWidget(self.preview)
+        layout.addWidget(self.preview_tabs)
         layout.addSpacing(8)
 
         self.error_panel = QFrame()
@@ -357,6 +462,14 @@ class RpyExportDialog(QDialog):
         self.messages_stat.setText(
             plural_text(stats.messages, "message")
         )
+        has_relationships = bool(self.store.story_characters())
+        self.relationships_checkbox.blockSignals(True)
+        if not has_relationships:
+            self.relationships_checkbox.setChecked(False)
+        self.relationships_checkbox.setEnabled(has_relationships)
+        self.relationships_checkbox.blockSignals(False)
+        story_checked = self.story_checkbox.isChecked()
+        relationships_checked = self.relationships_checkbox.isChecked()
         self._issues = validate_export(self.store)
         self.io_error_label.hide()
         if self._issues:
@@ -385,22 +498,73 @@ class RpyExportDialog(QDialog):
                 tr("# Fix the character roles:"),
             ]
             preview_lines.extend(f"# • {issue}" for issue in self._issues)
-            self.preview.setPlainText("\n".join(preview_lines) + "\n")
+            preview_text = "\n".join(preview_lines) + "\n"
+            self.story_preview.setPlainText(preview_text)
+            self.relationships_preview.setPlainText(preview_text)
         else:
             self.error_panel.hide()
-            self.save_button.setEnabled(True)
+            self.save_button.setEnabled(story_checked or relationships_checked)
+            story_text = (
+                tr("# Story export is disabled.")
+                if not story_checked
+                else ""
+            )
+            relationships_text = (
+                tr("# Characters and relationships export is disabled.")
+                if not relationships_checked
+                else ""
+            )
+            if not has_relationships and not relationships_checked:
+                relationships_text = tr("# No story characters.")
             try:
-                text = build_rpy(self.store, include_start=self.start_checkbox.isChecked())
+                if story_checked:
+                    story_text = build_rpy(
+                        self.store, include_start=self.start_checkbox.isChecked()
+                    )
+                if has_relationships and relationships_checked:
+                    relationships_text = build_relationships_rpy(self.store)
             except RpyExportError as exc:
-                text = tr("# Export is not possible yet.") + "\n" + "\n".join(
+                error_text = tr("# Export is not possible yet.") + "\n" + "\n".join(
                     f"# {line}" for line in str(exc).splitlines()
                 )
+                if story_checked:
+                    story_text = error_text
+                if relationships_checked:
+                    relationships_text = error_text
                 self.save_button.setEnabled(False)
                 self.error_label.setText(str(exc))
                 self.error_label.show()
                 self.error_panel.show()
-            self.preview.setPlainText(text)
-            self.preview.moveCursor(self.preview.textCursor().Start)
+            self.story_preview.setPlainText(story_text)
+            self.story_preview.moveCursor(self.story_preview.textCursor().Start)
+            self.relationships_preview.setPlainText(relationships_text)
+            self.relationships_preview.moveCursor(
+                self.relationships_preview.textCursor().Start
+            )
+
+        uses_relationships = any(message.effects for message in self.store.messages) or any(
+            branch.conditions for branch in self.store.branches
+        )
+        if (
+            uses_relationships
+            and story_checked
+            and not relationships_checked
+        ):
+            self.file_warning_label.setText(
+                tr(
+                    "The story file uses relationship variables from the characters and "
+                    "relationships file. Keep renpad_relationships.rpy in the project, or "
+                    "check the second box to export it too."
+                )
+            )
+            self.file_warning_label.show()
+        else:
+            self.file_warning_label.hide()
+
+        if story_checked and not relationships_checked:
+            self.preview_tabs.setCurrentIndex(0)
+        elif relationships_checked and not story_checked:
+            self.preview_tabs.setCurrentIndex(1)
 
         if self.start_checkbox.isChecked():
             self.hint_label.setText(
@@ -438,10 +602,16 @@ class RpyExportDialog(QDialog):
     def _default_export_path(self) -> Path:
         documents = QStandardPaths.writableLocation(QStandardPaths.DocumentsLocation)
         base = Path(documents) if documents else Path.home()
-        return base / "renpad_story.rpy"
+        if self.story_checkbox.isChecked():
+            return base / "renpad_story.rpy"
+        return base / "renpad_relationships.rpy"
 
     def _choose_and_export(self) -> None:
         if self._issues:
+            return
+        story_checked = self.story_checkbox.isChecked()
+        relationships_checked = self.relationships_checkbox.isChecked()
+        if not (story_checked or relationships_checked):
             return
         filename, _selected_filter = QFileDialog.getSaveFileName(
             self,
@@ -454,10 +624,24 @@ class RpyExportDialog(QDialog):
         target = Path(filename)
         if target.suffix.lower() != ".rpy":
             target = target.with_suffix(".rpy")
+        story_path = target if story_checked else None
+        relationships_path = (
+            relationships_path_for(target)
+            if story_checked and relationships_checked
+            else target if relationships_checked else None
+        )
+        written: list[Path] = []
+        result = None
         try:
-            result = write_rpy(
-                self.store, target, include_start=self.start_checkbox.isChecked()
-            )
+            if story_path is not None:
+                result = write_rpy(
+                    self.store,
+                    story_path,
+                    include_start=self.start_checkbox.isChecked(),
+                )
+                written.append(result.path)
+            if relationships_path is not None:
+                written.append(write_relationships_rpy(self.store, relationships_path))
         except (RpyExportError, OSError) as exc:
             self.io_error_label.setText(
                 tr("Could not save .rpy: {error}", error=exc)
@@ -467,19 +651,37 @@ class RpyExportDialog(QDialog):
             self._schedule_fit_height()
             return
         self.io_error_label.hide()
-        self.exported_path = str(result.path)
-        self.preview.setPlainText(result.text)
-        self.preview.moveCursor(self.preview.textCursor().Start)
-        self.success_path.setText(
-            f"{result.path}\n"
-            f"define: {result.defines} · "
-            f"{plural_text(result.branches, 'branch')} · "
-            f"{plural_text(result.messages, 'message')}"
+        self.exported_path = str(written[0])
+        if result is not None:
+            self.story_preview.setPlainText(result.text)
+            self.story_preview.moveCursor(self.story_preview.textCursor().Start)
+        if relationships_path is not None:
+            self.relationships_preview.setPlainText(build_relationships_rpy(self.store))
+            self.relationships_preview.moveCursor(
+                self.relationships_preview.textCursor().Start
+            )
+        summary_lines = [str(path) for path in written]
+        if result is not None:
+            summary_lines.append(
+                f"define: {result.defines} · "
+                f"{plural_text(result.branches, 'branch')} · "
+                f"{plural_text(result.messages, 'message')}"
+            )
+        if relationships_path is not None:
+            summary_lines.append(
+                tr(
+                    "relationship variables: {count}",
+                    count=len(self.store.story_characters()),
+                )
+            )
+        self.success_label.setText(
+            tr("Files saved") if len(written) > 1 else tr("Script saved")
         )
+        self.success_path.setText("\n".join(summary_lines))
         self.success_panel.show()
         self.cancel_button.setText(tr("Close"))
         self.save_button.setText(tr("Save again"))
-        self.exported.emit(str(result.path))
+        self.exported.emit(str(written[0]))
         self._schedule_fit_height()
 
     def showEvent(self, event) -> None:  # noqa: N802
