@@ -26,6 +26,7 @@ The app is written in Python with a PyQt5 interface. The interface is fully bili
 - [Vector Graphics](#vector-graphics)
 - [Project Structure](#project-structure)
 - [Tests](#tests)
+  - [Verified](#verified)
 - [Licenses](#licenses)
 - [Screenshots](#screenshots)
 
