@@ -668,15 +668,55 @@ class StorageTestCase(unittest.TestCase):
         self.assertEqual(reloaded.get_branch(branch.id).conditions, branch.conditions)
         updated = self.store.update_branch(branch.id, conditions={yuki.id: 6})
         self.assertEqual(updated.conditions, [{"character_id": yuki.id, "min_trust": 6}])
+        updated = self.store.update_branch(branch.id, conditions={yuki.id: 8})
+        self.assertEqual(updated.conditions, [{"character_id": yuki.id, "min_trust": 8}])
         for conditions in (
             {self.alice.id: 1},
-            {yuki.id: 8},
+            {yuki.id: 100},
             [{"character_id": yuki.id, "min_trust": 1}, {"character_id": yuki.id, "min_trust": 2}],
         ):
             with self.subTest(conditions=conditions), self.assertRaises(ValidationError):
                 self.store.update_branch(branch.id, conditions=conditions)
         with self.assertRaises(ValidationError):
             self.store.update_branch(ROOT_BRANCH_ID, conditions={yuki.id: 1})
+
+    def test_lowering_character_maximum_keeps_conditions_above_the_new_limit(self) -> None:
+        yuki = self.store.create_character(
+            "Юки", "yuki", "#B95474", "leaf", kind=CHARACTER_STORY, max_trust=7
+        )
+        anchor = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Развилка")
+        branch = self.store.create_branch(
+            anchor.id, "Согласилась", "#3F7C85", conditions={yuki.id: 4}
+        )
+        message = self.store.add_message(
+            branch.id, self.alice.id, "Согласилась."
+        )
+        self.store.set_message_options(message.id, {yuki.id: 5}, False)
+
+        updated = self.store.update_character(
+            yuki.id,
+            yuki.name,
+            yuki.role,
+            yuki.color,
+            yuki.glyph,
+            kind=CHARACTER_STORY,
+            max_trust=1,
+        )
+
+        self.assertEqual(updated.max_trust, 1)
+        self.assertEqual(
+            self.store.get_branch(branch.id).conditions,
+            [{"character_id": yuki.id, "min_trust": 4}],
+        )
+        self.assertEqual(
+            self.store.get_message(message.id).effects,
+            [{"character_id": yuki.id, "amount": 1}],
+        )
+        reloaded = Store(self.data_dir, seed_if_new=False)
+        self.assertEqual(
+            reloaded.get_branch(branch.id).conditions,
+            [{"character_id": yuki.id, "min_trust": 4}],
+        )
 
     def test_deleting_characters_removes_effects_conditions_and_prompt(self) -> None:
         hero = self.store.create_character(

@@ -162,7 +162,7 @@ def _clean_single_line(value: str, field_name: str, max_length: int) -> str:
 
 
 def validate_define_name(value: str) -> str:
-    """Проверить роль как имя переменной для ``define`` в Ren'Py.
+    """Проверить роль как основу генерируемого имени ``define`` в Ren'Py.
 
     Допустимы только латинские буквы, цифры и подчёркивание; имя начинается
     с буквы или подчёркивания, не является ключевым словом Python и не
@@ -174,8 +174,8 @@ def validate_define_name(value: str) -> str:
     if not cleaned:
         raise ValidationError(
             tr(
-                "Enter a role or caption — it will become the define name in Ren’Py. "
-                "For example: iskra, guide_2."
+                "Enter a role or caption — the generator uses it in "
+                "renpad_char_<role>. For example: iskra, guide_2."
             )
         )
     if len(cleaned) > MAX_ROLE_LENGTH:
@@ -188,9 +188,10 @@ def validate_define_name(value: str) -> str:
     if not cleaned.isascii() or not DEFINE_NAME_PATTERN.fullmatch(cleaned):
         raise ValidationError(
             tr(
-                "The role or caption is a define name in Ren’Py: use only Latin letters, "
-                "digits and “_”, starting with a letter or “_”. Cyrillic characters and "
-                "spaces are not allowed. For example: iskra, guide_2."
+                "The role or caption is the Latin part of the generated define "
+                "name: use only Latin letters, digits and “_”, starting with a "
+                "letter or “_”. Cyrillic characters and spaces are not allowed. "
+                "For example: iskra, guide_2."
             )
         )
     if keyword.iskeyword(cleaned) or cleaned in RENPY_RESERVED_NAMES:
@@ -658,7 +659,7 @@ class Store:
                     raise CorruptDataError(
                         f"У ветки «{branch.name}» повторяется условие для персонажа."
                     )
-                if condition["min_trust"] > target.max_trust:
+                if condition["min_trust"] > MAX_STORY_TRUST:
                     raise CorruptDataError(
                         f"У ветки «{branch.name}» требуется больше отношений, чем возможно."
                     )
@@ -1113,7 +1114,7 @@ class Store:
             if existing.role.casefold() == role_clean.casefold():
                 raise ValidationError(
                     tr(
-                        "The define name “{role}” is already used by character “{name}”. "
+                        "The role “{role}” is already used by character “{name}”. "
                         "All character roles must be unique.",
                         role=role_clean,
                         name=existing.name,
@@ -1182,7 +1183,7 @@ class Store:
             ):
                 raise ValidationError(
                     tr(
-                        "The define name “{role}” is already used by character “{name}”. "
+                        "The role “{role}” is already used by character “{name}”. "
                         "All character roles must be unique.",
                         role=role_clean,
                         name=existing.name,
@@ -1202,10 +1203,6 @@ class Store:
                 for effect in message.effects:
                     if effect["character_id"] == character.id:
                         effect["amount"] = min(effect["amount"], new_max_trust)
-            for branch in self.branches:
-                for condition in branch.conditions:
-                    if condition["character_id"] == character.id:
-                        condition["min_trust"] = min(condition["min_trust"], new_max_trust)
         character.kind = new_kind
         character.max_trust = new_max_trust
         character.updated_at = utc_now()
@@ -1254,12 +1251,12 @@ class Store:
             if (
                 not isinstance(min_trust, int)
                 or isinstance(min_trust, bool)
-                or not 0 <= min_trust <= character.max_trust
+                or not 0 <= min_trust <= MAX_STORY_TRUST
             ):
                 raise ValidationError(
                     tr(
                         "The required trust must be from 0 to {limit}.",
-                        limit=character.max_trust,
+                        limit=MAX_STORY_TRUST,
                     )
                 )
             result.append({"character_id": character_id, "min_trust": min_trust})

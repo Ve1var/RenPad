@@ -19,7 +19,7 @@ if os.name == "nt":
         "QT_QPA_FONTDIR", str(Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts")
     )
 
-from PyQt5.QtCore import QPoint, Qt, QTimer  # noqa: E402
+from PyQt5.QtCore import QEvent, QObject, QPoint, Qt, QTimer  # noqa: E402
 from PyQt5.QtGui import QPalette  # noqa: E402
 from PyQt5.QtTest import QTest  # noqa: E402
 from PyQt5.QtWidgets import (  # noqa: E402
@@ -29,6 +29,7 @@ from PyQt5.QtWidgets import (  # noqa: E402
     QMenu,
     QProgressBar,
     QPushButton,
+    QWidget,
 )
 
 from renpad.app import create_application  # noqa: E402
@@ -1052,11 +1053,11 @@ class MainWindowTests(UITestCase):
         self.assertEqual(seen["exported_path"], str(target))
         self.assertFalse(seen["dialog"].isVisible())
         text = target.read_text(encoding="utf-8")
-        self.assertIn('define iskra = Character("Искра", who_color="#CC6447")', text)
-        self.assertIn('define mayak = Character("Маяк", who_color="#3F7C85")', text)
+        self.assertIn('define renpad_char_iskra = Character("Искра", who_color="#CC6447")', text)
+        self.assertIn('define renpad_char_mayak = Character("Маяк", who_color="#3F7C85")', text)
         self.assertIn("    menu:", text)
         self.assertIn('        "Тропа к маяку":\n            jump renpad_branch_1', text)
-        self.assertIn('    mayak "Сообщение первой ветки."', text)
+        self.assertIn('    renpad_char_mayak "Сообщение первой ветки."', text)
         self.assertIn("label start:\n    jump renpad_root", text)
         self.assertTrue(window.toast.isVisible())
         self.assertIn("Ren’Py", window.toast.label.text())
@@ -1137,6 +1138,232 @@ class MainWindowTests(UITestCase):
         self.assertEqual(self.store.get_message(root_tail.id).parent_id, root_message.id)
         self.assertIn("Удалено:", window.toast.label.text())
 
+    def test_unreachable_messages_banner_follows_branch_endings(self) -> None:
+        anchor = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Выбор.")
+        self.store.add_message(ROOT_BRANCH_ID, self.bob.id, "Продолжение.")
+        first = self.store.create_branch(
+            anchor.id,
+            "Первая",
+            "#3F7C85",
+            kind=BRANCH_STORY,
+            ending=BRANCH_END,
+        )
+        second = self.store.create_branch(
+            anchor.id,
+            "Вторая",
+            "#B44F70",
+            kind=BRANCH_STORY,
+            ending=BRANCH_END,
+        )
+        self.store.add_message(first.id, self.alice.id, "Первая реплика.")
+        self.store.add_message(second.id, self.bob.id, "Вторая реплика.")
+        window = self.show_window()
+        self.assertTrue(window.unreachable_banner.isVisible())
+        warning = window.unreachable_text.text()
+        self.assertIn("не показываются", warning)
+        self.assertIn("условия конца веток", warning)
+        self.assertIn("Продолжение.", warning)
+        self.assertIn("Основная ветка", warning)
+
+        self.store.update_branch(first.id, ending=BRANCH_JOIN)
+        window.refresh()
+        self.wait(30)
+        self.assertFalse(window.unreachable_banner.isVisible())
+
+    def test_unreachable_warning_link_reveals_the_hidden_message(self) -> None:
+        anchor = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Выбор.")
+        tail = self.store.add_message(ROOT_BRANCH_ID, self.bob.id, "Продолжение.")
+        first = self.store.create_branch(
+            anchor.id,
+            "Первая",
+            "#3F7C85",
+            kind=BRANCH_STORY,
+            ending=BRANCH_END,
+        )
+        second = self.store.create_branch(
+            anchor.id,
+            "Вторая",
+            "#B44F70",
+            kind=BRANCH_STORY,
+            ending=BRANCH_END,
+        )
+        self.store.add_message(first.id, self.alice.id, "Первая реплика.")
+        self.store.add_message(second.id, self.bob.id, "Вторая реплика.")
+        window = self.show_window()
+        window.select_branch(first.id)
+        self.wait(60)
+        self.assertEqual(window.open_branch_ids, {first.id})
+        self.assertNotIn(tail.id, window.chat.visible_ids)
+        self.assertIn(f"message:{tail.id}", window.unreachable_text.text())
+
+        window.unreachable_text.linkActivated.emit(f"message:{tail.id}")
+        self.wait(100)
+        self.assertEqual(window.current_branch_id, ROOT_BRANCH_ID)
+        self.assertEqual(window.open_branch_ids, set())
+        self.assertEqual(window.selected_message_id, tail.id)
+        self.assertIn(tail.id, window.chat.visible_ids)
+
+    def test_condition_warning_link_opens_character_and_highlights_maximum(self) -> None:
+        yuki = self.store.create_character(
+            "Юки", "yuki", "#B95474", "leaf", kind=CHARACTER_STORY, max_trust=7
+        )
+        anchor = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Выбор.")
+        self.store.add_message(ROOT_BRANCH_ID, self.bob.id, "Продолжение.")
+        branch = self.store.create_branch(
+            anchor.id,
+            "Согласилась",
+            "#3F7C85",
+            kind=BRANCH_STORY,
+            ending=BRANCH_JOIN,
+            conditions={yuki.id: 2},
+        )
+        self.store.add_message(branch.id, self.bob.id, "Хорошо.")
+        self.store.update_character(
+            yuki.id,
+            yuki.name,
+            yuki.role,
+            yuki.color,
+            yuki.glyph,
+            kind=CHARACTER_STORY,
+            max_trust=1,
+        )
+        window = self.show_window()
+        warning = window.unreachable_text.text()
+        self.assertIn("максимум 1", warning)
+        self.assertIn("Юки", warning)
+        self.assertIn(f"character:{yuki.id}", warning)
+
+        window.unreachable_text.linkActivated.emit(f"character:{yuki.id}")
+        self.wait(150)
+        dialog = window._characters_dialog
+        self.assertIsNotNone(dialog)
+        self.widgets.append(dialog)
+        self.assertEqual(dialog._editing_id, yuki.id)
+        self.assertEqual(dialog.max_trust_spin.value(), 1)
+        self.assertTrue(dialog.max_trust_warning.isVisible())
+        self.assertIn("максимум 1", dialog.max_trust_warning.text().lower())
+        self.assertIn("Согласилась", dialog.max_trust_warning.text())
+        self.assertTrue(dialog.max_trust_spin.property("invalid"))
+
+        dialog.max_trust_spin.setValue(2)
+        self.wait(50)
+        self.assertFalse(dialog.max_trust_warning.isVisible())
+        self.assertFalse(dialog.max_trust_spin.property("invalid"))
+        dialog.save_button.click()
+        self.wait(100)
+        self.assertFalse(window.unreachable_banner.isVisible())
+
+    def test_sidebar_warning_badges_open_hidden_message_and_condition_issue(self) -> None:
+        anchor = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Выбор.")
+        tail = self.store.add_message(ROOT_BRANCH_ID, self.bob.id, "Продолжение.")
+        first = self.store.create_branch(
+            anchor.id,
+            "Первая",
+            "#3F7C85",
+            kind=BRANCH_STORY,
+            ending=BRANCH_END,
+        )
+        second = self.store.create_branch(
+            anchor.id,
+            "Вторая",
+            "#B44F70",
+            kind=BRANCH_STORY,
+            ending=BRANCH_END,
+        )
+        self.store.add_message(first.id, self.alice.id, "Первая реплика.")
+        self.store.add_message(second.id, self.bob.id, "Вторая реплика.")
+        window = self.show_window()
+        root_item = window.sidebar.items[ROOT_BRANCH_ID]
+        self.assertIsNotNone(root_item.warning_button)
+        self.assertTrue(root_item.warning_button.isVisible())
+        self.assertIn("Продолжение.", root_item.warning_button.toolTip())
+        self.assertIsNone(window.sidebar.items[first.id].warning_button)
+        root_item.warning_button.click()
+        self.wait(100)
+        self.assertIn(tail.id, window.chat.visible_ids)
+        self.assertEqual(window.selected_message_id, tail.id)
+        self.assertEqual(window.open_branch_ids, set())
+        window.close()
+        self.wait(40)
+
+        yuki = self.store.create_character(
+            "Юки", "yuki", "#B95474", "leaf", kind=CHARACTER_STORY, max_trust=7
+        )
+        yuki_branch = self.store.create_branch(
+            anchor.id,
+            "Согласилась",
+            "#2F5D50",
+            kind=BRANCH_STORY,
+            ending=BRANCH_JOIN,
+            conditions={yuki.id: 2},
+        )
+        self.store.update_character(
+            yuki.id,
+            yuki.name,
+            yuki.role,
+            yuki.color,
+            yuki.glyph,
+            kind=CHARACTER_STORY,
+            max_trust=1,
+        )
+        window = self.show_window()
+        branch_item = window.sidebar.items[yuki_branch.id]
+        self.assertIsNotNone(branch_item.warning_button)
+        self.assertIn("Юки", branch_item.warning_button.toolTip())
+        branch_item.warning_button.click()
+        self.wait(150)
+        dialog = window._characters_dialog
+        self.assertIsNotNone(dialog)
+        self.widgets.append(dialog)
+        self.assertEqual(dialog._editing_id, yuki.id)
+        self.assertTrue(dialog.max_trust_warning.isVisible())
+
+    def test_refresh_does_not_show_card_labels_as_top_level_windows(self) -> None:
+        yuki = self.store.create_character(
+            "Юки", "yuki", "#B95474", "leaf", kind=CHARACTER_STORY, max_trust=7
+        )
+        first = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Начало.")
+        self.store.set_message_options(first.id, {yuki.id: 1}, False)
+        anchor = self.store.add_message(ROOT_BRANCH_ID, self.bob.id, "Выбор.")
+        branch = self.store.create_branch(
+            anchor.id, "Ветка", "#3F7C85", kind=BRANCH_STORY, ending=BRANCH_JOIN
+        )
+        inside = self.store.add_message(branch.id, self.alice.id, "Внутри ветки.")
+        self.store.set_message_options(inside.id, {yuki.id: 1}, False)
+        window = self.show_window()
+        seen: list[str] = []
+
+        class ShowFilter(QObject):
+            def eventFilter(self, watched, event):  # noqa: N802
+                if (
+                    event.type() == QEvent.Show
+                    and isinstance(watched, QWidget)
+                    and watched.isWindow()
+                    and watched.objectName()
+                    in {"messageEffectBadge", "collapsedHint"}
+                ):
+                    seen.append(watched.objectName())
+                return False
+
+        show_filter = ShowFilter()
+        APP.installEventFilter(show_filter)
+        try:
+            window.activate_branch_chip(branch.id)
+            self.wait(100)
+            window.open_message_from_panel(first.id)
+            self.wait(100)
+        finally:
+            APP.removeEventFilter(show_filter)
+        self.assertEqual(seen, [])
+        self.assertIs(
+            window.chat.cards[first.id].effect_label.parent(),
+            window.chat.cards[first.id],
+        )
+        self.assertIs(
+            window.chat.cards[anchor.id].collapse_hint.parent(),
+            window.chat.cards[anchor.id],
+        )
+
 
 class CharacterDialogTests(UITestCase):
     def _dialog(self) -> CharacterDialog:
@@ -1151,7 +1378,7 @@ class CharacterDialogTests(UITestCase):
         self.assertEqual(dialog._editing_id, self.alice.id)
         self.assertEqual(set(dialog._rows), {self.alice.id, self.bob.id})
         self.assertEqual(dialog.preview_name.text(), "Искра")
-        self.assertEqual(dialog.preview_role.text(), "iskra")
+        self.assertEqual(dialog.preview_role.text(), "renpad_char_iskra")
 
         dialog.new_button.click()
         self.wait(30)
@@ -1166,7 +1393,7 @@ class CharacterDialogTests(UITestCase):
         dialog._set_glyph("star")
         self.wait(20)
         self.assertEqual(dialog.preview_name.text(), "Новый Герой")
-        self.assertEqual(dialog.preview_role.text(), "guide")
+        self.assertEqual(dialog.preview_role.text(), "renpad_char_guide")
         self.assertTrue(dialog._dirty)
         self.assertIn("несохранённые", dialog.status_label.text().lower())
 
@@ -1295,7 +1522,12 @@ class CharacterDialogTests(UITestCase):
                 self.assertIn(expected, dialog.error_label.text())
                 self.assertIsNone(dialog._editing_id)
                 self.assertEqual(len(self.store.characters), 2)
-                self.assertEqual(dialog.preview_role.text(), value.strip() or "Роль для Ren’Py")
+                expected_role = (
+                    f"renpad_char_{value.strip()}"
+                    if value.strip()
+                    else "Роль для Ren’Py"
+                )
+                self.assertEqual(dialog.preview_role.text(), expected_role)
 
         dialog.role_input.setText("guide")
         self.wait(15)
@@ -1423,11 +1655,12 @@ class RpyExportDialogTests(UITestCase):
         self.assertFalse(dialog.error_panel.isVisible())
         self.assertTrue(dialog.save_button.isEnabled())
         preview = dialog.preview.toPlainText()
-        self.assertIn('define iskra = Character("Искра", who_color="#CC6447")', preview)
+        self.assertIn('define renpad_char_iskra = Character("Искра", who_color="#CC6447")', preview)
         self.assertIn("label start:\n    jump renpad_root", preview)
         self.assertIn("    menu:", preview)
         self.assertIn("label renpad_branch_1:", preview)
         self.assertIn("game/", dialog.hint_label.text())
+        self.assertIn("Перед повторным импортом", dialog.import_note_label.text())
 
         signal_paths: list[str] = []
         dialog.exported.connect(signal_paths.append)
@@ -1477,6 +1710,7 @@ class RpyExportDialogTests(UITestCase):
         self.assertTrue(dialog.error_label.isVisible())
         self.assertIn("рассказчица", dialog.error_label.text())
         self.assertIn("латинские", dialog.error_label.text())
+        self.assertIn("renpad_char_<role>", dialog.error_label.text())
         self.assertIn("# Экспорт пока невозможен.", dialog.preview.toPlainText())
         self.assertIn("рассказчица", dialog.preview.toPlainText())
 
@@ -1527,8 +1761,10 @@ class RpyExportDialogTests(UITestCase):
         message = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Ты молодец.")
         self.store.set_message_options(message.id, {yuki.id: 2}, False)
         dialog = self._dialog()
-        self.assertTrue(dialog.relationships_checkbox.isEnabled())
+        self.assertFalse(dialog.relationships_checkbox.isEnabled())
         self.assertTrue(dialog.relationships_checkbox.isChecked())
+        self.assertTrue(dialog.file_warning_label.isVisible())
+        self.assertIn("обязателен", dialog.file_warning_label.text())
         self.assertIn(
             "default renpad_trust_yuki = 0",
             dialog.relationships_preview.toPlainText(),
@@ -1555,7 +1791,13 @@ class RpyExportDialogTests(UITestCase):
         self.assertEqual(Path(calls[1][1]), relationships)
         story_text = target.read_text(encoding="utf-8")
         relationships_text = relationships.read_text(encoding="utf-8")
-        self.assertIn("$ renpad_trust_yuki = min(7, renpad_trust_yuki + 2)", story_text)
+        self.assertIn(
+            "$ renpad_trust_yuki = min(renpad_trust_yuki_max, "
+            "renpad_trust_yuki + 2)",
+            story_text,
+        )
+        self.assertNotIn("min(7,", story_text)
+        self.assertIn("Нужен соответствующий файл отношений", story_text)
         self.assertIn("default renpad_trust_yuki = 0", relationships_text)
         self.assertNotIn("default renpad_trust_yuki = 0", story_text)
         self.assertEqual(dialog.exported_path, str(target))
@@ -1626,7 +1868,7 @@ class RpyExportDialogTests(UITestCase):
         self.assertIn("другой файл", dialog.io_error_label.text())
         self.assertFalse(dialog.success_panel.isVisible())
 
-    def test_story_only_export_warns_about_missing_relationship_file(self) -> None:
+    def test_story_with_relationships_exports_both_files_when_unchecked(self) -> None:
         yuki = self.store.create_character(
             "Юки", "yuki", "#B95474", "leaf", kind=CHARACTER_STORY, max_trust=7
         )
@@ -1635,9 +1877,61 @@ class RpyExportDialogTests(UITestCase):
         dialog = self._dialog()
         dialog.relationships_checkbox.setChecked(False)
         self.wait(50)
+        self.assertTrue(dialog.relationships_checkbox.isChecked())
+        self.assertFalse(dialog.relationships_checkbox.isEnabled())
         self.assertTrue(dialog.file_warning_label.isVisible())
-        self.assertIn("экспортированный файл отношений", dialog.file_warning_label.text())
-        target = self.data_dir / "exports" / "renpad_story.rpy"
+        self.assertIn("обязателен", dialog.file_warning_label.text())
+        story = self.data_dir / "exports" / "renpad_story.rpy"
+        relationships = story.with_name("renpad_relationships.rpy")
+        calls: list[tuple[str, str]] = []
+
+        def choose_path(parent, title, directory, file_filter):
+            calls.append((title, directory))
+            return (
+                str(story) if len(calls) == 1 else str(relationships),
+                "*.rpy",
+            )
+
+        with patch(
+            "renpad.rpy_dialog.QFileDialog.getSaveFileName",
+            side_effect=choose_path,
+        ) as save_mock:
+            dialog.save_button.click()
+        self.wait(80)
+        self.assertEqual(save_mock.call_count, 2)
+        self.assertTrue(story.exists())
+        self.assertTrue(relationships.exists())
+        self.assertIn("renpad_trust_yuki_max", story.read_text(encoding="utf-8"))
+        self.assertIn("обязателен", dialog.file_warning_label.text())
+
+    def test_unreachable_messages_warning_is_shown_without_blocking_export(self) -> None:
+        anchor = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Выбор.")
+        self.store.add_message(ROOT_BRANCH_ID, self.bob.id, "Продолжение.")
+        first = self.store.create_branch(
+            anchor.id,
+            "Первая",
+            "#3F7C85",
+            kind=BRANCH_STORY,
+            ending=BRANCH_END,
+        )
+        second = self.store.create_branch(
+            anchor.id,
+            "Вторая",
+            "#B44F70",
+            kind=BRANCH_STORY,
+            ending=BRANCH_END,
+        )
+        self.store.add_message(first.id, self.alice.id, "Первая реплика.")
+        self.store.add_message(second.id, self.bob.id, "Вторая реплика.")
+        dialog = self._dialog()
+        self.assertTrue(dialog.unreachable_warning_label.isVisible())
+        warning = dialog.unreachable_warning_label.text()
+        self.assertIn("не показываются", warning)
+        self.assertIn("условия конца веток", warning)
+        self.assertIn("Продолжение.", warning)
+        self.assertTrue(dialog.save_button.isEnabled())
+
+        target = self.data_dir / "exports" / "unreachable_story.rpy"
         with patch(
             "renpad.rpy_dialog.QFileDialog.getSaveFileName",
             return_value=(str(target), "*.rpy"),
@@ -1645,7 +1939,53 @@ class RpyExportDialogTests(UITestCase):
             dialog.save_button.click()
         self.wait(70)
         self.assertTrue(target.exists())
-        self.assertFalse(target.with_name("renpad_relationships.rpy").exists())
+        self.assertIsNotNone(dialog.exported_path)
+
+    def test_condition_above_maximum_is_warned_in_export_dialog_without_blocking(self) -> None:
+        yuki = self.store.create_character(
+            "Юки", "yuki", "#B95474", "leaf", kind=CHARACTER_STORY, max_trust=7
+        )
+        anchor = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Выбор.")
+        self.store.add_message(ROOT_BRANCH_ID, self.bob.id, "Продолжение.")
+        branch = self.store.create_branch(
+            anchor.id,
+            "Согласилась",
+            "#3F7C85",
+            kind=BRANCH_STORY,
+            ending=BRANCH_JOIN,
+            conditions={yuki.id: 2},
+        )
+        self.store.add_message(branch.id, self.bob.id, "Хорошо.")
+        self.store.update_character(
+            yuki.id,
+            yuki.name,
+            yuki.role,
+            yuki.color,
+            yuki.glyph,
+            kind=CHARACTER_STORY,
+            max_trust=1,
+        )
+        dialog = self._dialog()
+        self.assertTrue(dialog.condition_warning_label.isVisible())
+        warning = dialog.condition_warning_label.text()
+        self.assertIn("максимум 1", warning)
+        self.assertIn("Согласилась", warning)
+        self.assertTrue(dialog.save_button.isEnabled())
+
+        target = self.data_dir / "exports" / "condition_story.rpy"
+        relationships = target.with_name("condition_story_relationships.rpy")
+        with patch(
+            "renpad.rpy_dialog.QFileDialog.getSaveFileName",
+            side_effect=[
+                (str(target), "*.rpy"),
+                (str(relationships), "*.rpy"),
+            ],
+        ):
+            dialog.save_button.click()
+        self.wait(70)
+        self.assertTrue(target.exists())
+        self.assertTrue(relationships.exists())
+        self.assertIsNotNone(dialog.exported_path)
 
     def test_relationships_only_export_writes_one_file(self) -> None:
         self.store.create_character(
@@ -1810,7 +2150,7 @@ class EnglishAndLanguageSwitchTests(UITestCase):
         export_dialog.show()
         self.wait(100)
         self.assertEqual(export_dialog.windowTitle(), "Import into Ren’Py")
-        self.assertIn("define spark = Character(\"Spark\", who_color=\"#CC6447\")", export_dialog.preview.toPlainText())
+        self.assertIn("define renpad_char_spark = Character(\"Spark\", who_color=\"#CC6447\")", export_dialog.preview.toPlainText())
         self.assertIn("# Generated by RenPad.", export_dialog.preview.toPlainText())
         self.assertEqual(export_dialog.save_button.text(), "Save .rpy…")
         self.assertEqual(export_dialog.cancel_button.text(), "Cancel")
@@ -2035,6 +2375,35 @@ class BranchDialogTests(UITestCase):
                 {"character_id": kit.id, "min_trust": 2},
             ],
         )
+
+    def test_condition_above_maximum_warns_but_still_saves(self) -> None:
+        yuki = self.store.create_character(
+            "Юки", "yuki", "#B95474", "leaf", kind=CHARACTER_STORY, max_trust=7
+        )
+        anchor = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Развилка.")
+        dialog = self._dialog(anchor_message_id=anchor.id)
+        rows = {
+            character.id: (checkbox, spin)
+            for character, checkbox, spin in dialog.condition_rows
+        }
+        checkbox, spin = rows[yuki.id]
+        checkbox.click()
+        spin.setValue(8)
+        self.wait(30)
+        self.assertEqual(spin.value(), 8)
+        self.assertTrue(spin.property("invalid"))
+        self.assertTrue(dialog.condition_warning_label.isVisible())
+        warning = dialog.condition_warning_label.text()
+        self.assertIn("максимума персонажа", warning)
+        self.assertIn("8", warning)
+        self.assertIn("7", warning)
+        self.assertTrue(dialog.save_button.isEnabled())
+
+        dialog.save_button.click()
+        self.wait(70)
+        self.assertEqual(dialog.result(), QDialog.Accepted)
+        branch = self.store.get_branch(dialog.result_branch_id)
+        self.assertEqual(branch.conditions, [{"character_id": yuki.id, "min_trust": 8}])
 
     def test_duplicate_or_empty_branch_name_shows_error(self) -> None:
         anchor = self.store.add_message(ROOT_BRANCH_ID, self.alice.id, "Развилка.")

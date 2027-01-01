@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+import html
 from typing import Optional
 
-from PyQt5.QtCore import QPoint, QTimer
+from PyQt5.QtCore import QPoint, Qt, QTimer
 from PyQt5.QtWidgets import (
     QDialog,
+    QFrame,
     QHBoxLayout,
+    QLabel,
     QMainWindow,
     QMenu,
+    QToolTip,
     QVBoxLayout,
     QWidget,
 )
@@ -28,10 +32,11 @@ from .i18n import (
     tr,
 )
 from .rpy_dialog import RpyExportDialog
+from .rpy_export import condition_limit_issues, unreachable_by_branch
 from .relationship_panel import RelationshipPanel
 from .sidebar import HeaderBar, SidebarPanel
 from .storage import ROOT_BRANCH_ID, StoreError
-from .utils import shorten
+from .utils import condition_issue_text, shorten, unreachable_issue_text
 from .widgets import Toast
 
 
@@ -75,6 +80,31 @@ class MainWindow(QMainWindow):
 
         self.header = HeaderBar(self.main_area)
         main_layout.addWidget(self.header)
+        self.unreachable_banner = QFrame(self.main_area)
+        self.unreachable_banner.setObjectName("unreachableWarning")
+        banner_layout = QHBoxLayout(self.unreachable_banner)
+        banner_layout.setContentsMargins(22, 9, 22, 9)
+        banner_layout.setSpacing(10)
+        warning_icon = QLabel(self.unreachable_banner)
+        warning_icon.setObjectName("unreachableWarningIcon")
+        warning_color = theme.mix(theme.GOLD, theme.INK, 0.48)
+        warning_icon.setPixmap(svg_icon("warning", warning_color, 18).pixmap(18, 18))
+        warning_icon.setFixedSize(18, 18)
+        banner_layout.addWidget(warning_icon, 0, Qt.AlignTop)
+        self.unreachable_text = QLabel(self.unreachable_banner)
+        self.unreachable_text.setObjectName("unreachableWarningText")
+        self.unreachable_text.setFont(theme.make_font(12))
+        self.unreachable_text.setTextFormat(Qt.RichText)
+        self.unreachable_text.setOpenExternalLinks(False)
+        self.unreachable_text.setTextInteractionFlags(
+            Qt.LinksAccessibleByMouse | Qt.LinksAccessibleByKeyboard
+        )
+        self.unreachable_text.setFocusPolicy(Qt.StrongFocus)
+        self.unreachable_text.setWordWrap(True)
+        self.unreachable_text.linkActivated.connect(self.open_warning_link)
+        banner_layout.addWidget(self.unreachable_text, 1)
+        self.unreachable_banner.hide()
+        main_layout.addWidget(self.unreachable_banner)
         self.chat = ChatView(self.main_area)
         main_layout.addWidget(self.chat, 1)
         self.composer = ComposerPanel(self.main_area)
@@ -91,6 +121,7 @@ class MainWindow(QMainWindow):
     def _connect_signals(self) -> None:
         self.sidebar.branchSelected.connect(self.reveal_branch)
         self.sidebar.branchMenuRequested.connect(self.show_branch_menu)
+        self.sidebar.warningRequested.connect(self.open_warning_target)
         self.sidebar.charactersRequested.connect(self.open_characters)
         self.header.editRequested.connect(self.edit_branch)
         self.header.charactersRequested.connect(self.open_characters)
@@ -138,6 +169,15 @@ class MainWindow(QMainWindow):
         self.current_author_id = selected_author
 
         self.header.set_branch(branch, self.store.message_count(branch.id), len(self.store.branches))
+        unreachable_issues = unreachable_by_branch(self.store)
+        condition_issues = condition_limit_issues(self.store)
+        if unreachable_issues or condition_issues:
+            self.unreachable_text.setText(
+                self._warning_banner_html(unreachable_issues, condition_issues)
+            )
+            self.unreachable_banner.show()
+        else:
+            self.unreachable_banner.hide()
         self.sidebar.set_state(self.store, self.current_branch_id)
         self.sidebar.set_characters_count(len(self.store.characters))
         self.sidebar.set_data_path(str(self.store.path))
@@ -169,6 +209,61 @@ class MainWindow(QMainWindow):
             )
         if self.toast.isVisible():
             self._position_toast()
+
+    def _warning_link(self, kind: str, target_id: str, text: str) -> str:
+        url = html.escape(f"{kind}:{target_id}", quote=True)
+        return (
+            f'<a href="{url}" style="color:{theme.PINE}; '
+            f'text-decoration:underline;">{html.escape(text)} →</a>'
+        )
+
+    def _warning_banner_html(self, unreachable_issues, condition_issues) -> str:
+        sections: list[str] = []
+        if unreachable_issues:
+            sections.append(
+                "<div><b>"
+                + html.escape(
+                    tr(
+                        "Some messages in your story are never shown. "
+                        "Review the branch endings."
+                    )
+                )
+                + "</b></div>"
+            )
+            for issue in unreachable_issues:
+                sections.append(
+                    "<div>"
+                    + self._warning_link(
+                        "message",
+                        issue.messages[0].id,
+                        unreachable_issue_text(issue),
+                    )
+                    + "</div>"
+                )
+        if condition_issues:
+            if sections:
+                sections.append("<br>")
+            sections.append(
+                "<div><b>"
+                + html.escape(
+                    tr(
+                        "Some branches require more trust than the character "
+                        "maximum."
+                    )
+                )
+                + "</b></div>"
+            )
+            for issue in condition_issues:
+                sections.append(
+                    "<div>"
+                    + self._warning_link(
+                        "character",
+                        issue.character.id,
+                        condition_issue_text(issue),
+                    )
+                    + "</div>"
+                )
+        return "".join(sections)
 
     def _initial_focus(self) -> None:
         if self.store.characters:
@@ -225,6 +320,7 @@ class MainWindow(QMainWindow):
 
     def reveal_branch(self, branch_id: str) -> None:
         """Scroll to a branch location without changing which branches are open."""
+        QToolTip.hideText()
         try:
             branch = self.store.get_branch(branch_id)
         except StoreError:
@@ -253,6 +349,43 @@ class MainWindow(QMainWindow):
                     break
         if target is not None:
             self.chat.scroll_to_message(target)
+
+    def open_warning_link(self, url: str) -> None:
+        kind, separator, target_id = url.partition(":")
+        if not separator:
+            return
+        self.open_warning_target(kind, target_id)
+
+    def open_warning_target(self, kind: str, target_id: str) -> None:
+        if kind == "message":
+            self.reveal_unreachable_message(target_id)
+        elif kind == "character":
+            self.open_character_issue(target_id)
+
+    def reveal_unreachable_message(self, message_id: str) -> None:
+        """Explicitly open the hidden message's branch and select that message."""
+        QToolTip.hideText()
+        try:
+            message = self.store.get_message(message_id)
+        except StoreError:
+            return
+        self.open_branch_ids = self.store.normalize_open_branches(
+            set(), self._branch_path_ids(message.branch_id)
+        )
+        self.current_branch_id = message.branch_id
+        self.selected_message_id = message.id
+        self.refresh(scroll="anchor", anchor_id=message.id)
+
+    def open_character_issue(self, character_id: str) -> None:
+        QToolTip.hideText()
+        if self.store.find_character(character_id) is None:
+            return
+        self.open_characters()
+        dialog = self._characters_dialog
+        if dialog is not None:
+            dialog.focus_condition_limit(character_id)
+            dialog.raise_()
+            dialog.activateWindow()
 
     def activate_branch_chip(self, branch_id: str) -> None:
         """Open a branch from its button, or collapse it when already open."""
@@ -289,6 +422,7 @@ class MainWindow(QMainWindow):
             )
 
     def open_message_from_panel(self, message_id: str) -> None:
+        QToolTip.hideText()
         try:
             message = self.store.get_message(message_id)
         except StoreError:

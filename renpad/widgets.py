@@ -239,6 +239,13 @@ class NumberSpinBox(QFrame):
         self.up_button.setEnabled(self.spin.value() < self.spin.maximum())
         self.down_button.setEnabled(self.spin.value() > self.spin.minimum())
 
+    def set_invalid(self, invalid: bool) -> None:
+        """Highlight the field without disabling or blocking editing."""
+        self.setProperty("invalid", bool(invalid))
+        self.style().unpolish(self)
+        self.style().polish(self)
+        self.update()
+
     def value(self) -> int:
         return self.spin.value()
 
@@ -644,7 +651,7 @@ class MessageCard(QFrame):
         right_column.setSpacing(2)
         right_column.setContentsMargins(0, 1, 0, 0)
         right_column.addWidget(self.time_label, 0, Qt.AlignRight)
-        self.effect_label = QLabel("")
+        self.effect_label = QLabel("", self)
         self.effect_label.setObjectName("messageEffectBadge")
         self.effect_label.setFont(theme.make_font(11, QFont.DemiBold))
         self.effect_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
@@ -668,8 +675,8 @@ class MessageCard(QFrame):
             description = tr("Relationship changes: {effects}", effects=plain)
             self.effect_label.setToolTip(description)
             self.effect_label.setAccessibleName(description)
-        self.effect_label.setVisible(bool(self.effect_summaries))
         right_column.addWidget(self.effect_label, 0, Qt.AlignRight)
+        self.effect_label.setVisible(bool(self.effect_summaries))
         header.addLayout(right_column)
         self.root_layout.addLayout(header)
 
@@ -702,11 +709,13 @@ class MessageCard(QFrame):
         footer = QHBoxLayout()
         footer.setSpacing(2)
         footer.setContentsMargins(0, 0, 0, 0)
-        self.collapse_hint = QLabel(tr("Click the message to hide its branches"))
+        self.collapse_hint = QLabel(
+            tr("Click the message to hide its branches"), self
+        )
         self.collapse_hint.setObjectName("collapsedHint")
         self.collapse_hint.setFont(theme.make_font(11))
-        self.collapse_hint.setVisible(self.collapsible)
         footer.addWidget(self.collapse_hint)
+        self.collapse_hint.setVisible(self.collapsible)
         footer.addStretch(1)
 
         self.normal_actions = QWidget(self)

@@ -14,6 +14,7 @@ from PyQt5.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSizePolicy,
+    QToolTip,
     QVBoxLayout,
     QWidget,
 )
@@ -343,4 +344,5 @@ class RelationshipPanel(QFrame):
                 message_id
             )
         )
+        button.pressed.connect(QToolTip.hideText)
         return button

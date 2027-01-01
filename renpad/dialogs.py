@@ -24,6 +24,10 @@ from PyQt5.QtWidgets import (
 from . import theme
 from .icons import draw_icon, svg_icon
 from .i18n import tr
+from .rpy_export import (
+    character_define_name,
+    condition_requirements_for_character,
+)
 from .storage import (
     BRANCH_CHOICE,
     BRANCH_END,
@@ -40,7 +44,11 @@ from .storage import (
     StoreError,
     normalize_color,
 )
-from .utils import shorten
+from .utils import (
+    condition_requirement_text,
+    condition_requirements_text,
+    shorten,
+)
 from .widgets import (
     Avatar,
     ElidedLabel,
@@ -363,7 +371,7 @@ class CharacterRow(QWidget):
             parent=self,
         )
         self.role_label = ElidedLabel(
-            character.role,
+            character_define_name(character.role),
             color=theme.MUTED,
             font=theme.make_font(11),
             parent=self,
@@ -566,20 +574,25 @@ class CharacterDialog(QDialog):
         layout.addWidget(self.name_input)
         layout.addSpacing(10)
 
-        layout.addWidget(self._field_label(tr("ROLE OR CAPTION · REN’PY DEFINE NAME")))
+        layout.addWidget(
+            self._field_label(tr("ROLE OR CAPTION · BASE OF REN’PY DEFINE"))
+        )
         layout.addSpacing(4)
         self.role_input = QLineEdit()
         self.role_input.setObjectName("dialogInput")
         self.role_input.setMaxLength(48)
         self.role_input.setPlaceholderText(tr("iskra, guide, wind…"))
         self.role_input.setMinimumHeight(42)
-        self.role_input.setAccessibleName(tr("Role or caption — define name in Ren’Py"))
+        self.role_input.setAccessibleName(
+            tr("Role or caption — base of the generated Ren’Py define")
+        )
         layout.addWidget(self.role_input)
         layout.addSpacing(3)
         role_hint = QLabel(
             tr(
                 "Latin letters, digits and “_” only; starts with a letter or “_”. "
-                "For example: iskra. The name must be unique among all characters."
+                "For example: iskra. The generated define is "
+                "renpad_char_iskra. The role must be unique among all characters."
             )
         )
         role_hint.setObjectName("fieldHint")
@@ -626,6 +639,13 @@ class CharacterDialog(QDialog):
         max_row.addWidget(self.max_trust_spin)
         max_row.addStretch(1)
         layout.addWidget(self.max_trust_row)
+        self.max_trust_warning = QLabel("")
+        self.max_trust_warning.setObjectName("errorLabel")
+        self.max_trust_warning.setFont(theme.make_font(11))
+        self.max_trust_warning.setWordWrap(True)
+        self.max_trust_warning.hide()
+        layout.addSpacing(4)
+        layout.addWidget(self.max_trust_warning)
         layout.addSpacing(8)
 
         color_header = QHBoxLayout()
@@ -717,6 +737,7 @@ class CharacterDialog(QDialog):
         layout.addWidget(self.status_label)
         self.error_label = QLabel("")
         self.error_label.setObjectName("errorLabel")
+        self.error_label.setTextFormat(Qt.PlainText)
         self.error_label.setFont(theme.make_font(12))
         self.error_label.setWordWrap(True)
         self.error_label.hide()
@@ -838,6 +859,7 @@ class CharacterDialog(QDialog):
         self.save_button.setIconSize(QSize(16, 16))
         self._update_color_ui()
         self._update_preview()
+        self._update_max_warning()
         self._refresh_rows_selection()
         QTimer.singleShot(0, self._reveal_selected_row)
 
@@ -872,6 +894,7 @@ class CharacterDialog(QDialog):
         self.save_button.setIconSize(QSize(16, 16))
         self._update_color_ui()
         self._update_preview()
+        self._update_max_warning()
         self._refresh_rows_selection()
 
     # ------------------------------------------------------------------ поля и предпросмотр
@@ -911,10 +934,60 @@ class CharacterDialog(QDialog):
 
     def _update_preview(self) -> None:
         name = self.name_input.text().strip() or tr("Character name")
-        role = self.role_input.text().strip() or tr("Ren’Py role")
+        role = self.role_input.text().strip()
+        role = character_define_name(role) if role else tr("Ren’Py role")
         self.preview_name.setText(name)
         self.preview_role.setText(role)
         self.sample_avatar.set_character(self._selected_color, self._selected_glyph)
+
+    def _update_max_warning(self, *, focus: bool = False) -> None:
+        invalid: list[tuple[object, int]] = []
+        if (
+            not self._is_new
+            and self._editing_id is not None
+            and self._current_kind() == CHARACTER_STORY
+        ):
+            invalid = [
+                (branch, minimum)
+                for branch, minimum in condition_requirements_for_character(
+                    self.store, self._editing_id
+                )
+                if minimum > self.max_trust_spin.value()
+            ]
+        self.max_trust_spin.set_invalid(bool(invalid))
+        if invalid:
+            self.max_trust_warning.setText(
+                tr(
+                    "The maximum {maximum} is below the branch requirements: "
+                    "{branches}. Increase it so the branches can open.",
+                    maximum=self.max_trust_spin.value(),
+                    branches=condition_requirements_text(invalid),
+                )
+            )
+            self.max_trust_warning.show()
+            if focus:
+                QTimer.singleShot(0, self._focus_max_trust)
+        else:
+            self.max_trust_warning.clear()
+            self.max_trust_warning.hide()
+
+    def _focus_max_trust(self) -> None:
+        self.max_trust_spin.setFocus(Qt.OtherFocusReason)
+        self.max_trust_spin.spin.selectAll()
+
+    def focus_condition_limit(self, character_id: str) -> None:
+        """Open the character and highlight a maximum below branch requirements."""
+        character = self.store.find_character(character_id)
+        if character is None or character.kind != CHARACTER_STORY:
+            return
+        if not (self._editing_id == character_id and not self._is_new):
+            self._request_select(character_id)
+        if (
+            self._editing_id == character_id
+            and not self._is_new
+            and self._current_kind() == CHARACTER_STORY
+        ):
+            self._update_max_warning(focus=True)
 
     def _current_kind(self) -> str:
         if self.protagonist_type_radio.isChecked():
@@ -950,12 +1023,14 @@ class CharacterDialog(QDialog):
             return
         self._selected_kind = self._current_kind()
         self._update_kind_ui()
+        self._update_max_warning()
         self._mark_dirty()
 
     def _on_fields_changed(self, *args) -> None:
         if self._loading:
             return
         self._update_preview()
+        self._update_max_warning()
         self._mark_dirty()
 
     def _pick_custom_color(self) -> None:
@@ -1261,6 +1336,7 @@ class MessageOptionsDialog(QDialog):
 
         self.error_label = QLabel("")
         self.error_label.setObjectName("errorLabel")
+        self.error_label.setTextFormat(Qt.PlainText)
         self.error_label.setFont(theme.make_font(12))
         self.error_label.setWordWrap(True)
         self.error_label.hide()
@@ -1516,6 +1592,7 @@ class BranchDialog(QDialog):
 
         self.error_label = QLabel("")
         self.error_label.setObjectName("errorLabel")
+        self.error_label.setTextFormat(Qt.PlainText)
         self.error_label.setFont(theme.make_font(12))
         self.error_label.setWordWrap(True)
         self.error_label.hide()
@@ -1694,7 +1771,7 @@ class BranchDialog(QDialog):
             checkbox.setObjectName("dialogCheck")
             checkbox.setCursor(Qt.PointingHandCursor)
             spin = NumberSpinBox()
-            spin.setRange(1, character.max_trust)
+            spin.setRange(1, MAX_STORY_TRUST)
             spin.setValue(max(1, selected.get(character.id, 1)))
             spin.setFixedWidth(72)
             spin.setEnabled(character.id in selected)
@@ -1709,7 +1786,47 @@ class BranchDialog(QDialog):
         rows.addStretch(1)
         scroll.setWidget(container)
         layout.addWidget(scroll)
+        self.condition_warning_label = QLabel("")
+        self.condition_warning_label.setObjectName("warningLabel")
+        self.condition_warning_label.setFont(theme.make_font(11))
+        self.condition_warning_label.setWordWrap(True)
+        self.condition_warning_label.hide()
+        layout.addSpacing(4)
+        layout.addWidget(self.condition_warning_label)
+        for _character, checkbox, spin in self.condition_rows:
+            checkbox.toggled.connect(self._update_condition_warnings)
+            spin.valueChanged.connect(self._update_condition_warnings)
+        self._update_condition_warnings()
         layout.addSpacing(6)
+
+    def _update_condition_warnings(self, *args) -> None:
+        rows = getattr(self, "condition_rows", [])
+        invalid: list[tuple[object, int]] = []
+        for character, checkbox, spin in rows:
+            is_invalid = (
+                checkbox.isChecked() and spin.value() > character.max_trust
+            )
+            spin.set_invalid(is_invalid)
+            if is_invalid:
+                invalid.append((character, spin.value()))
+        label = getattr(self, "condition_warning_label", None)
+        if label is None:
+            return
+        if invalid:
+            label.setText(
+                tr(
+                    "The requirements are above the character maximum: "
+                    "{details}. The branch cannot be selected in a new playthrough.",
+                    details="; ".join(
+                        condition_requirement_text(character, minimum)
+                        for character, minimum in invalid
+                    ),
+                )
+            )
+            label.show()
+        else:
+            label.clear()
+            label.hide()
 
     def _selected_conditions(self) -> dict[str, int]:
         conditions: dict[str, int] = {}

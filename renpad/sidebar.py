@@ -12,6 +12,7 @@ from PyQt5.QtWidgets import (
     QLabel,
     QPushButton,
     QScrollArea,
+    QToolTip,
     QVBoxLayout,
     QWidget,
 )
@@ -24,6 +25,8 @@ from .i18n import (
     plural_text,
     tr,
 )
+from .rpy_export import condition_limit_issues, unreachable_by_branch
+from .utils import condition_requirement_text, unreachable_issue_text
 from .widgets import (
     ColorDot,
     ElidedLabel,
@@ -36,6 +39,7 @@ from .widgets import (
 class BranchItem(QWidget):
     selected = pyqtSignal(str)
     menuRequested = pyqtSignal(str, QPoint)
+    warningRequested = pyqtSignal(str, str)
 
     def __init__(
         self,
@@ -45,6 +49,8 @@ class BranchItem(QWidget):
         message_count: int,
         *,
         has_children: bool = False,
+        warning_target: Optional[tuple[str, str]] = None,
+        warning_tooltip: str = "",
         parent: Optional[QWidget] = None,
     ):
         super().__init__(parent)
@@ -60,6 +66,7 @@ class BranchItem(QWidget):
         self.setCursor(Qt.PointingHandCursor)
         self.setAttribute(Qt.WA_TranslucentBackground, True)
         self.setMouseTracking(True)
+        self.warning_target = warning_target
         self.setToolTip(
             branch.name
             + (
@@ -81,9 +88,26 @@ class BranchItem(QWidget):
             color=title_color,
             font=theme.make_font(13, QFont.DemiBold if active else QFont.Medium),
             parent=self,
-            tooltip=True,
+            tooltip=False,
         )
         layout.addWidget(self.title_label, 1, Qt.AlignVCenter)
+        self.warning_button: Optional[QPushButton] = None
+        if warning_target is not None:
+            self.warning_button = QPushButton(self)
+            self.warning_button.setObjectName("branchWarningButton")
+            self.warning_button.setFixedSize(24, 24)
+            self.warning_button.setIcon(svg_icon("warning", theme.GOLD, 15))
+            self.warning_button.setIconSize(QSize(15, 15))
+            self.warning_button.setCursor(Qt.PointingHandCursor)
+            self.warning_button.setFocusPolicy(Qt.TabFocus)
+            self.warning_button.setToolTip(warning_tooltip)
+            self.warning_button.setAccessibleName(warning_tooltip)
+            self.warning_button.clicked.connect(
+                lambda _checked=False, target=warning_target: (
+                    self.warningRequested.emit(*target)
+                )
+            )
+            layout.addWidget(self.warning_button, 0, Qt.AlignVCenter)
         self.count_label = QLabel(str(message_count), self)
         self.count_label.setFont(theme.make_font(11, QFont.DemiBold if active else QFont.Normal))
         self.count_label.setStyleSheet(
@@ -119,8 +143,14 @@ class BranchItem(QWidget):
         position = self.menu_button.mapToGlobal(QPoint(0, self.menu_button.height() + 3))
         self.menuRequested.emit(self.branch.id, position)
 
+    def mousePressEvent(self, event) -> None:  # noqa: N802
+        if event.button() == Qt.LeftButton:
+            QToolTip.hideText()
+        super().mousePressEvent(event)
+
     def mouseReleaseEvent(self, event) -> None:  # noqa: N802
         if event.button() == Qt.LeftButton and self.rect().contains(event.pos()):
+            QToolTip.hideText()
             self.selected.emit(self.branch.id)
             event.accept()
             return
@@ -168,6 +198,7 @@ class BranchItem(QWidget):
 class SidebarPanel(QFrame):
     branchSelected = pyqtSignal(str)
     branchMenuRequested = pyqtSignal(str, QPoint)
+    warningRequested = pyqtSignal(str, str)
     charactersRequested = pyqtSignal()
 
     def __init__(self, parent: Optional[QWidget] = None):
@@ -307,18 +338,45 @@ class SidebarPanel(QFrame):
                 widget.deleteLater()
         self.items.clear()
 
+        unreachable = {
+            issue.branch.id: issue for issue in unreachable_by_branch(store)
+        }
+        conditions_by_branch: dict[str, list[tuple[object, int]]] = {}
+        for issue in condition_limit_issues(store):
+            for branch, minimum in issue.requirements:
+                conditions_by_branch.setdefault(branch.id, []).append(
+                    (issue.character, minimum)
+                )
+
         for branch, depth in store.branch_tree():
             active = branch.id == active_branch_id
+            hidden_issue = unreachable.get(branch.id)
+            condition_rows = conditions_by_branch.get(branch.id, [])
+            warning_parts: list[str] = []
+            warning_target: Optional[tuple[str, str]] = None
+            if hidden_issue is not None:
+                warning_target = ("message", hidden_issue.messages[0].id)
+                warning_parts.append(unreachable_issue_text(hidden_issue))
+            if condition_rows:
+                if warning_target is None:
+                    warning_target = ("character", condition_rows[0][0].id)
+                warning_parts.extend(
+                    condition_requirement_text(character, minimum)
+                    for character, minimum in condition_rows
+                )
             item = BranchItem(
                 branch,
                 depth,
                 active,
                 store.message_count(branch.id),
                 has_children=bool(store.child_branches(branch.id)),
+                warning_target=warning_target,
+                warning_tooltip="\n".join(warning_parts),
                 parent=self.list_container,
             )
             item.selected.connect(self.branchSelected.emit)
             item.menuRequested.connect(self.branchMenuRequested.emit)
+            item.warningRequested.connect(self.warningRequested.emit)
             self.list_layout.addWidget(item)
             self.items[branch.id] = item
         self.list_layout.addStretch(1)

@@ -277,6 +277,18 @@ QPushButton#branchMenuButton {{
 QPushButton#branchMenuButton:hover {{
     background-color: rgba(255, 255, 255, 0.12);
 }}
+QPushButton#branchWarningButton {{
+    background: transparent;
+    border: none;
+    border-radius: 7px;
+    padding: 0px;
+}}
+QPushButton#branchWarningButton:hover {{
+    background-color: rgba(255, 255, 255, 0.12);
+}}
+QPushButton#branchWarningButton:focus {{
+    border: 1px solid {GOLD};
+}}
 QPushButton#sidebarCharactersButton {{
     background-color: {PINE_PANEL};
     color: #F8F2E6;
@@ -502,6 +514,10 @@ QFrame#numberSpin {{
 }}
 QFrame#numberSpin[focused="true"] {{
     border: 1px solid #467863;
+}}
+QFrame#numberSpin[invalid="true"] {{
+    background-color: {DANGER_SOFT};
+    border: 1px solid {DANGER};
 }}
 QFrame#numberSpin:disabled {{
     background-color: #F4F0E8;
@@ -859,6 +875,20 @@ QRadioButton#dialogRadio::indicator:checked {{
 }}
 QLabel#errorLabel {{
     color: {DANGER};
+    font-size: 12px;
+}}
+QLabel#warningLabel {{
+    color: #76521A;
+    font-size: 12px;
+}}
+QFrame#unreachableWarning {{
+    background-color: #FFF4DF;
+    border: none;
+    border-top: 1px solid #E6CEA0;
+    border-bottom: 1px solid #DCC28E;
+}}
+QLabel#unreachableWarningText {{
+    color: #6E4A12;
     font-size: 12px;
 }}
 QLabel#dirtyLabel {{

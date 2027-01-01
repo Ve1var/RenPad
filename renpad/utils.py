@@ -62,3 +62,80 @@ def shorten(text: str, limit: int = 110) -> str:
     if len(cleaned) <= limit:
         return cleaned
     return cleaned[: limit - 1].rstrip() + "…"
+
+
+def format_hidden_messages(messages, *, limit: int = 2) -> str:
+    """Short list of hidden message texts, with a count for the remainder."""
+    details = []
+    for message in list(messages)[:limit]:
+        details.append(f"“{shorten(message.text, 42)}”")
+    if len(messages) > limit:
+        details.append(tr("and {count} more", count=len(messages) - limit))
+    return "; ".join(details)
+
+
+def unreachable_issue_text(issue, *, limit: int = 2) -> str:
+    """Actionable text for a branch containing messages hidden by the ending."""
+    return tr(
+        "“{branch}”: {messages}",
+        branch=issue.branch.name,
+        messages=format_hidden_messages(issue.messages, limit=limit),
+    )
+
+
+def condition_requirements_text(requirements) -> str:
+    """Branch thresholds rendered as “branch” (minimum) entries."""
+    return ", ".join(
+        tr(
+            "“{branch}” ({minimum})",
+            branch=branch.name,
+            minimum=minimum,
+        )
+        for branch, minimum in requirements
+    )
+
+
+def condition_issue_text(issue) -> str:
+    """Actionable text for requirements above a character's maximum."""
+    return tr(
+        "“{name}”: maximum {maximum}, but the branches require more — {requirements}",
+        name=issue.character.name,
+        maximum=issue.character.max_trust,
+        requirements=condition_requirements_text(issue.requirements),
+    )
+
+
+def condition_requirement_text(character, minimum: int) -> str:
+    """One character threshold compared with that character's maximum."""
+    return tr(
+        "{name}: required {minimum}, maximum {maximum}",
+        name=character.name,
+        minimum=minimum,
+        maximum=character.max_trust,
+    )
+
+
+def format_unreachable_warning(store, messages, *, limit: int = 2) -> str:
+    """Human-readable non-blocking warning for messages hidden by branch endings."""
+    if not messages:
+        return ""
+    details = []
+    for message in list(messages)[:limit]:
+        branch = store.get_branch(message.branch_id)
+        details.append(
+            tr(
+                "“{message}” — {branch}",
+                message=shorten(message.text, 42),
+                branch=branch.name,
+            )
+        )
+    if len(messages) > limit:
+        details.append(tr("and {count} more", count=len(messages) - limit))
+    return (
+        tr(
+            "Some messages in your story are never shown. "
+            "Review the branch endings."
+        )
+        + "\n"
+        + tr("Not shown: {messages}", messages="; ".join(details))
+    )

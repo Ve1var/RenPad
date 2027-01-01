@@ -28,12 +28,16 @@ from .rpy_export import (
     RpyExportError,
     build_relationships_rpy,
     build_rpy,
+    condition_limit_issues,
     export_stats,
     relationships_path_for,
+    story_uses_relationships,
+    unreachable_messages,
     validate_export,
     write_relationships_rpy,
     write_rpy,
 )
+from .utils import condition_issue_text, format_unreachable_warning
 from .widgets import VectorIcon
 
 
@@ -313,11 +317,25 @@ class RpyExportDialog(QDialog):
         self.relationships_checkbox.toggled.connect(self._on_option_changed)
         layout.addWidget(self.relationships_checkbox)
         self.file_warning_label = QLabel("")
-        self.file_warning_label.setObjectName("errorLabel")
+        self.file_warning_label.setObjectName("warningLabel")
         self.file_warning_label.setFont(theme.make_font(11))
         self.file_warning_label.setWordWrap(True)
         self.file_warning_label.hide()
         layout.addWidget(self.file_warning_label)
+        self.unreachable_warning_label = QLabel("")
+        self.unreachable_warning_label.setObjectName("warningLabel")
+        self.unreachable_warning_label.setFont(theme.make_font(11))
+        self.unreachable_warning_label.setWordWrap(True)
+        self.unreachable_warning_label.setContentsMargins(0, 4, 0, 0)
+        self.unreachable_warning_label.hide()
+        layout.addWidget(self.unreachable_warning_label)
+        self.condition_warning_label = QLabel("")
+        self.condition_warning_label.setObjectName("warningLabel")
+        self.condition_warning_label.setFont(theme.make_font(11))
+        self.condition_warning_label.setWordWrap(True)
+        self.condition_warning_label.setContentsMargins(0, 4, 0, 0)
+        self.condition_warning_label.hide()
+        layout.addWidget(self.condition_warning_label)
         layout.addSpacing(6)
 
         self.start_checkbox = VectorCheckBox(
@@ -371,6 +389,7 @@ class RpyExportDialog(QDialog):
         error_layout.setSpacing(7)
         self.error_label = QLabel("")
         self.error_label.setObjectName("errorLabel")
+        self.error_label.setTextFormat(Qt.PlainText)
         self.error_label.setFont(theme.make_font(12))
         self.error_label.setWordWrap(True)
         self.error_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
@@ -421,6 +440,18 @@ class RpyExportDialog(QDialog):
         self.hint_label.setFont(theme.make_font(12))
         self.hint_label.setWordWrap(True)
         layout.addWidget(self.hint_label)
+        self.import_note_label = QLabel(
+            tr(
+                "When re-importing changed scripts, first delete the old "
+                "RenPad-imported story and relationships .rpy files from the "
+                "project. This applies only to RenPad imports, not to other "
+                "project files."
+            )
+        )
+        self.import_note_label.setObjectName("fieldHint")
+        self.import_note_label.setFont(theme.make_font(11))
+        self.import_note_label.setWordWrap(True)
+        layout.addWidget(self.import_note_label)
         layout.addSpacing(12)
 
         footer = QHBoxLayout()
@@ -465,12 +496,20 @@ class RpyExportDialog(QDialog):
             plural_text(stats.messages, "message")
         )
         has_relationships = bool(self.store.story_characters())
+        uses_relationships = story_uses_relationships(self.store)
+        story_checked = self.story_checkbox.isChecked()
+        relationships_required = (
+            story_checked and uses_relationships and has_relationships
+        )
         self.relationships_checkbox.blockSignals(True)
         if not has_relationships:
             self.relationships_checkbox.setChecked(False)
-        self.relationships_checkbox.setEnabled(has_relationships)
+        elif relationships_required:
+            self.relationships_checkbox.setChecked(True)
+        self.relationships_checkbox.setEnabled(
+            has_relationships and not relationships_required
+        )
         self.relationships_checkbox.blockSignals(False)
-        story_checked = self.story_checkbox.isChecked()
         relationships_checked = self.relationships_checkbox.isChecked()
         self._issues = validate_export(self.store)
         self.io_error_label.hide()
@@ -488,7 +527,7 @@ class RpyExportDialog(QDialog):
             self.error_label.setText(
                 tr(
                     "The script cannot be built yet. Fix the character roles — "
-                    "they are the define names in Ren’Py:"
+                    "the generator builds renpad_char_<role> define names from them:"
                 )
                 + "\n"
                 + first_issue
@@ -544,24 +583,39 @@ class RpyExportDialog(QDialog):
                 self.relationships_preview.textCursor().Start
             )
 
-        uses_relationships = any(message.effects for message in self.store.messages) or any(
-            branch.conditions for branch in self.store.branches
-        )
-        if (
-            uses_relationships
-            and story_checked
-            and not relationships_checked
-        ):
+        if relationships_required:
             self.file_warning_label.setText(
                 tr(
-                    "The story file uses relationship variables from the characters and "
-                    "relationships file. Keep the exported relationships .rpy in the "
-                    "project, or check the second box to export it too."
+                    "The story uses relationship effects or conditions, so the "
+                    "characters and relationships file is required. Both .rpy files "
+                    "are exported together: import both into the project's game/ folder."
                 )
             )
             self.file_warning_label.show()
         else:
             self.file_warning_label.hide()
+        unreachable = unreachable_messages(self.store)
+        if unreachable:
+            self.unreachable_warning_label.setText(
+                format_unreachable_warning(self.store, unreachable)
+            )
+            self.unreachable_warning_label.show()
+        else:
+            self.unreachable_warning_label.hide()
+        condition_issues = condition_limit_issues(self.store)
+        if condition_issues:
+            self.condition_warning_label.setText(
+                tr(
+                    "Some branches require more trust than the character maximum."
+                )
+                + "\n"
+                + "\n".join(
+                    condition_issue_text(issue) for issue in condition_issues
+                )
+            )
+            self.condition_warning_label.show()
+        else:
+            self.condition_warning_label.hide()
 
         if story_checked and not relationships_checked:
             self.preview_tabs.setCurrentIndex(0)
@@ -627,6 +681,10 @@ class RpyExportDialog(QDialog):
             return
         story_checked = self.story_checkbox.isChecked()
         relationships_checked = self.relationships_checkbox.isChecked()
+        if story_checked and story_uses_relationships(self.store):
+            # The story cannot run without its trust variables. Even if the
+            # checkbox was changed programmatically, export both files.
+            relationships_checked = True
         if not (story_checked or relationships_checked):
             return
         story_path: Optional[Path] = None

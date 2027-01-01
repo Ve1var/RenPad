@@ -20,9 +20,12 @@ from .storage import (
     BRANCH_END,
     BRANCH_JOIN,
     BRANCH_OPTIONAL,
+    Branch,
+    Character,
     CHARACTER_PROTAGONIST,
     CHARACTER_STORY,
     DEFINE_NAME_PATTERN,
+    Message,
     RENPY_RESERVED_NAMES,
     ROOT_BRANCH_ID,
     ValidationError,
@@ -32,6 +35,7 @@ from .storage import (
 
 LABEL_PREFIX = "renpad_"
 ROOT_LABEL = f"{LABEL_PREFIX}root"
+CHARACTER_DEFINE_PREFIX = "renpad_char_"
 CONTINUE_CAPTION = "Continue"
 
 
@@ -62,6 +66,18 @@ class RpyExportResult:
     branches: int
     messages: int
     synthetic_authors: int
+
+
+@dataclass(frozen=True)
+class UnreachableBranchIssue:
+    branch: Branch
+    messages: tuple[Message, ...]
+
+
+@dataclass(frozen=True)
+class ConditionLimitIssue:
+    character: Character
+    requirements: tuple[tuple[Branch, int], ...]
 
 
 def escape_renpy_text(text: str) -> str:
@@ -116,7 +132,7 @@ def validate_export(store) -> list[str]:
         if key in seen_roles:
             issues.append(
                 tr(
-                    "The define name “{role}” is already used by characters "
+                    "The role “{role}” is already used by characters "
                     "“{first}” and “{name}”. Roles must be unique.",
                     role=role,
                     first=seen_roles[key],
@@ -138,14 +154,7 @@ def export_stats(store) -> ExportStats:
 
 def _has_relationship_requirements(store) -> bool:
     """Whether at least one menu choice is really gated by relationship trust."""
-    for branch in store.branches:
-        for condition in branch.conditions:
-            if condition["min_trust"] <= 0:
-                continue
-            character = store.find_character(condition["character_id"])
-            if character is not None and character.kind == CHARACTER_STORY:
-                return True
-    return False
+    return any(_branch_condition_expression(store, branch) for branch in store.branches)
 
 
 def _is_usable_define(name: str) -> bool:
@@ -161,6 +170,135 @@ def trust_variable(character) -> str:
     return f"renpad_trust_{character.role}"
 
 
+def character_define_name(role: str) -> str:
+    """Generate the reserved Ren'Py define name for a character role."""
+    return f"{CHARACTER_DEFINE_PREFIX}{role}"
+
+
+def _branch_condition_expression(store, branch) -> str | None:
+    """Trust condition emitted for a branch, or ``None`` when it is unconditional."""
+    parts: list[str] = []
+    for condition in branch.conditions:
+        character = store.find_character(condition["character_id"])
+        if character is None or character.kind != CHARACTER_STORY:
+            continue
+        if condition["min_trust"] <= 0:
+            continue
+        parts.append(
+            f"{trust_variable(character)} >= {condition['min_trust']}"
+        )
+    return " and ".join(parts) or None
+
+
+def story_uses_relationships(store) -> bool:
+    """Whether the generated story reads or writes a relationship variable."""
+    for message in store.messages:
+        for effect in message.effects:
+            character = store.find_character(effect["character_id"])
+            if character is not None and character.kind == CHARACTER_STORY:
+                return True
+    return _has_relationship_requirements(store)
+
+
+def _reachable_message_ids(store) -> set[str]:
+    """IDs of messages the exported story can show.
+
+    Conditions are treated optimistically: a conditional choice or fallback
+    Continue is assumed to be available. An END branch stops the parent
+    continuation, a CHOICE branch returns to its menu, and a JOIN branch
+    continues the parent only if its own messages can reach the branch exit.
+    This mirrors the generated menus and transitions, including dead ends
+    nested inside a joining branch.
+    """
+    messages_by_branch = {
+        branch.id: store.branch_messages(branch.id) for branch in store.branches
+    }
+    reachable: set[str] = set()
+
+    def accepts_continue(children: list) -> bool:
+        if all(child.kind == BRANCH_OPTIONAL for child in children):
+            return True
+        story_children = [
+            child for child in children if child.kind != BRANCH_OPTIONAL
+        ]
+        return bool(story_children) and all(
+            _branch_condition_expression(store, child) is not None
+            for child in story_children
+        )
+
+    def visit(branch_id: str) -> bool:
+        """Mark reachable messages and report whether the branch exit is reached."""
+        for message in messages_by_branch[branch_id]:
+            reachable.add(message.id)
+            children = store.branches_at(message.id)
+            if not children:
+                continue
+            child_exits = {child.id: visit(child.id) for child in children}
+            can_continue = accepts_continue(children) or any(
+                child.ending == BRANCH_JOIN and child_exits[child.id]
+                for child in children
+            )
+            if not can_continue:
+                return False
+        return True
+
+    visit(ROOT_BRANCH_ID)
+    return reachable
+
+
+def unreachable_messages(store) -> list[Message]:
+    """Messages the exported story can never show because of branch endings."""
+    reachable = _reachable_message_ids(store)
+    return [message for message in store.messages if message.id not in reachable]
+
+
+def unreachable_by_branch(store) -> list[UnreachableBranchIssue]:
+    """Unreachable messages grouped by their branch, in branch-tree order."""
+    reachable = _reachable_message_ids(store)
+    issues: list[UnreachableBranchIssue] = []
+    for branch, _depth in store.branch_tree():
+        hidden = tuple(
+            message
+            for message in store.branch_messages(branch.id)
+            if message.id not in reachable
+        )
+        if hidden:
+            issues.append(UnreachableBranchIssue(branch, hidden))
+    return issues
+
+
+def condition_requirements_for_character(
+    store, character_id: str
+) -> tuple[tuple[Branch, int], ...]:
+    """All positive branch requirements that refer to one character."""
+    requirements: list[tuple[Branch, int]] = []
+    for branch in store.branches:
+        for condition in branch.conditions:
+            minimum = condition["min_trust"]
+            if condition["character_id"] != character_id or minimum <= 0:
+                continue
+            requirements.append((branch, minimum))
+    return tuple(requirements)
+
+
+def condition_limit_issues(store) -> list[ConditionLimitIssue]:
+    """Branches whose trust threshold lies above a character's maximum."""
+    issues: list[ConditionLimitIssue] = []
+    for character in store.characters:
+        if character.kind != CHARACTER_STORY:
+            continue
+        requirements = tuple(
+            (branch, minimum)
+            for branch, minimum in condition_requirements_for_character(
+                store, character.id
+            )
+            if minimum > character.max_trust
+        )
+        if requirements:
+            issues.append(ConditionLimitIssue(character, requirements))
+    return issues
+
+
 def _collect_definitions(store) -> tuple[list[CharacterDefinition], dict[str, str], int]:
     """Собрать define-имена для активных и уже удалённых авторов.
 
@@ -174,7 +312,7 @@ def _collect_definitions(store) -> tuple[list[CharacterDefinition], dict[str, st
     used: set[str] = set()
 
     for character in store.characters:
-        define_name = character.role
+        define_name = character_define_name(character.role)
         is_protagonist = character.kind == CHARACTER_PROTAGONIST
         definitions.append(
             CharacterDefinition(
@@ -195,10 +333,10 @@ def _collect_definitions(store) -> tuple[list[CharacterDefinition], dict[str, st
         snapshot = message.author
         snapshot_role = snapshot.get("role", "")
         if _is_usable_define(snapshot_role):
-            base = snapshot_role
+            base = character_define_name(snapshot_role)
         else:
             digest = hashlib.sha1(author_id.encode("utf-8")).hexdigest()[:8]
-            base = f"author_{digest}"
+            base = f"{CHARACTER_DEFINE_PREFIX}author_{digest}"
         candidate = base
         suffix = 2
         while candidate.casefold() in used:
@@ -299,6 +437,16 @@ def _render(store, include_start: bool) -> tuple[str, int, int]:
         tr("# Only characters, text and branches: no backgrounds, images or audio."),
         "",
     ]
+    if story_uses_relationships(store):
+        lines.extend(
+            [
+                tr(
+                    "# Requires the matching RenPad relationships .rpy file. "
+                    "Import both files into the project's game/ folder."
+                ),
+                "",
+            ]
+        )
     if _has_relationship_requirements(store):
         lines.extend(
             [
@@ -345,15 +493,7 @@ def _render(store, include_start: bool) -> tuple[str, int, int]:
     emitted: set[str] = set()
 
     def condition_expression(branch) -> str | None:
-        parts: list[str] = []
-        for condition in branch.conditions:
-            character = store.find_character(condition["character_id"])
-            if character is None or character.kind != CHARACTER_STORY:
-                continue
-            if condition["min_trust"] <= 0:
-                continue
-            parts.append(f"{trust_variable(character)} >= {condition['min_trust']}")
-        return " and ".join(parts) or None
+        return _branch_condition_expression(store, branch)
 
     def emit_message_actions(message) -> None:
         for effect in message.effects:
@@ -362,7 +502,7 @@ def _render(store, include_start: bool) -> tuple[str, int, int]:
                 continue
             variable = trust_variable(character)
             lines.append(
-                f"    $ {variable} = min({character.max_trust}, "
+                f"    $ {variable} = min({variable}_max, "
                 f"{variable} + {effect['amount']})"
             )
         if message.prompt_player_name and protagonist is not None:
@@ -485,7 +625,7 @@ def build_rpy(store, *, include_start: bool = True) -> str:
 
 
 def build_relationships_rpy(store) -> str:
-    """Build the optional Ren'Py file with relationship variables."""
+    """Build the separate Ren'Py file with relationship variables."""
     lines: list[str] = [
         tr("# Generated by RenPad."),
         tr("# Relationship variables for story characters."),

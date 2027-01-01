@@ -15,16 +15,23 @@ from renpad.rpy_export import (  # noqa: E402
     RpyExportError,
     build_relationships_rpy,
     build_rpy,
+    character_define_name,
+    condition_limit_issues,
+    condition_requirements_for_character,
     escape_renpy_text,
     export_stats,
     relationships_path_for,
+    story_uses_relationships,
     trust_variable,
+    unreachable_by_branch,
+    unreachable_messages,
     validate_export,
     write_rpy,
 )
 from renpad.i18n import set_language  # noqa: E402
 from renpad.storage import (  # noqa: E402
     BRANCH_CHOICE,
+    BRANCH_END,
     BRANCH_JOIN,
     BRANCH_OPTIONAL,
     BRANCH_STORY,
@@ -76,14 +83,60 @@ class RpyExportTestCase(unittest.TestCase):
         self.store.add_message(ROOT_BRANCH_ID, self.mayak.id, "Второй голос.")
         text = build_rpy(self.store)
         self.assertIn(
-            'define iskra = Character("Искра", who_color="#CC6447")', text
+            'define renpad_char_iskra = Character("Искра", who_color="#CC6447")', text
         )
         self.assertIn(
-            'define mayak = Character("Маяк", who_color="#3F7C85")', text
+            'define renpad_char_mayak = Character("Маяк", who_color="#3F7C85")', text
         )
-        self.assertIn('    iskra "Первый голос."', text)
-        self.assertIn('    mayak "Второй голос."', text)
+        self.assertIn('    renpad_char_iskra "Первый голос."', text)
+        self.assertIn('    renpad_char_mayak "Второй голос."', text)
         self.assertEqual(text.count("Character("), 2)
+        self._assert_script_is_consistent(text)
+
+    def test_character_defines_use_a_reserved_prefix_without_runtime_collisions(self) -> None:
+        self.store.create_character(
+            "ГГ", "hero", "#A63E56", "spark", kind=CHARACTER_PROTAGONIST
+        )
+        self.store.create_character(
+            "Юки", "yuki", "#B95474", "leaf", kind=CHARACTER_STORY, max_trust=7
+        )
+        self.store.create_character(
+            "Доверие",
+            "trust_yuki",
+            "#3F7C85",
+            "star",
+            kind=CHARACTER_STORY,
+            max_trust=7,
+        )
+        self.store.create_character(
+            "Имя игрока",
+            "player_name",
+            "#7A5EA8",
+            "moon",
+            kind=CHARACTER_STORY,
+            max_trust=3,
+        )
+        message = self.store.add_message(
+            ROOT_BRANCH_ID, self.iskra.id, "Проверка имён."
+        )
+        self.store.set_message_options(message.id, {self.store.story_characters()[0].id: 1}, False)
+        text = build_rpy(self.store)
+        self.assertEqual(character_define_name("yuki"), "renpad_char_yuki")
+        self.assertIn(
+            'define renpad_char_yuki = Character("Юки", who_color="#B95474")',
+            text,
+        )
+        self.assertIn(
+            'define renpad_char_trust_yuki = Character("Доверие", who_color="#3F7C85")',
+            text,
+        )
+        self.assertIn(
+            'define renpad_char_player_name = Character("Имя игрока", '
+            'who_color="#7A5EA8")',
+            text,
+        )
+        self.assertIn('default renpad_player_name = "ГГ"', text)
+        self.assertIn("$ renpad_trust_yuki = min(renpad_trust_yuki_max,", text)
         self._assert_script_is_consistent(text)
 
     def test_linear_story_gets_start_jump_labels_and_return(self) -> None:
@@ -92,7 +145,7 @@ class RpyExportTestCase(unittest.TestCase):
         text = build_rpy(self.store)
         self.assertIn("label start:\n    jump renpad_root\n", text)
         self.assertIn("# Ветка: Основная ветка\nlabel renpad_root:\n", text)
-        self.assertIn('    iskra "Раз."\n', text)
+        self.assertIn('    renpad_char_iskra "Раз."\n', text)
         body = text.split("label renpad_root:\n", 1)[1]
         self.assertTrue(body.rstrip().endswith("return"))
         self.assertNotIn("    menu:", text)
@@ -114,7 +167,7 @@ class RpyExportTestCase(unittest.TestCase):
         self.assertNotIn("label start:", text)
         self.assertNotIn("jump renpad_root", text)
         self.assertIn("label renpad_root:", text)
-        self.assertIn('    iskra "Текст."', text)
+        self.assertIn('    renpad_char_iskra "Текст."', text)
         self._assert_script_is_consistent(text)
 
     def test_text_names_and_captions_are_escaped_for_renpy(self) -> None:
@@ -137,9 +190,9 @@ class RpyExportTestCase(unittest.TestCase):
         self.store.add_message(branch.id, self.mayak.id, "Ответ.")
         text = build_rpy(self.store)
         self.assertIn(
-            'define iskra = Character("Искра \\"Тест\\"", who_color="#CC6447")', text
+            'define renpad_char_iskra = Character("Искра \\"Тест\\"", who_color="#CC6447")', text
         )
-        self.assertIn(f'    iskra "{expected}"', text)
+        self.assertIn(f'    renpad_char_iskra "{expected}"', text)
         self.assertIn('        "Ветка \\"А\\" 100%% [[x]":', text)
         self.assertIn('        "Продолжить":', text)
         self._assert_script_is_consistent(text)
@@ -164,9 +217,9 @@ class RpyExportTestCase(unittest.TestCase):
         # Содержимое каждой ветки находится только в её метке, а не внутри menu.
         self.assertNotIn("Текст первой.", text.split("label renpad_branch_1:", 1)[0])
         self.assertIn("label renpad_branch_1:", text)
-        self.assertIn('    mayak "Текст первой."', text)
-        self.assertIn('    iskra "Текст второй."', text)
-        self.assertIn('    iskra "Текст третьей."', text)
+        self.assertIn('    renpad_char_mayak "Текст первой."', text)
+        self.assertIn('    renpad_char_iskra "Текст второй."', text)
+        self.assertIn('    renpad_char_iskra "Текст третьей."', text)
         self._assert_script_is_consistent(text)
 
     def test_branch_at_last_message_has_no_continue_choice(self) -> None:
@@ -199,9 +252,9 @@ class RpyExportTestCase(unittest.TestCase):
         self.assertIn('        "Продолжить":\n            jump renpad_root_after_2', root_block)
         self.assertNotIn("Остаток основной ветки.", root_block)
         tail_block = text.split("label renpad_root_after_2:\n", 1)[1].split("# Ветка:", 1)[0]
-        self.assertIn('    iskra "Остаток основной ветки."', tail_block)
+        self.assertIn('    renpad_char_iskra "Остаток основной ветки."', tail_block)
         self.assertTrue(tail_block.rstrip().endswith("return"))
-        self.assertIn('    mayak "Текст ответвления."', text.split("label renpad_branch_1:", 1)[1])
+        self.assertIn('    renpad_char_mayak "Текст ответвления."', text.split("label renpad_branch_1:", 1)[1])
         self._assert_script_is_consistent(text)
 
     def test_two_tails_in_one_branch_get_distinct_continue_labels(self) -> None:
@@ -234,7 +287,7 @@ class RpyExportTestCase(unittest.TestCase):
         first_block = text.split("label renpad_branch_1:", 1)[1].split("label renpad_branch_2:", 1)[0]
         self.assertIn('        "Вложенная":\n            jump renpad_branch_2', first_block)
         nested_block = text.split("label renpad_branch_2:", 1)[1]
-        self.assertIn('    iskra "Вложенная реплика."', nested_block)
+        self.assertIn('    renpad_char_iskra "Вложенная реплика."', nested_block)
         self.assertNotIn("Вложенная реплика.", first_block)
         self._assert_script_is_consistent(text)
 
@@ -445,7 +498,11 @@ class RpyExportTestCase(unittest.TestCase):
             ],
         )
         self.assertTrue(text.rstrip().endswith("return"))
-        self.assertIn("label renpad_root_after_4:\n    mayak \"Конец основной истории.\"", text)
+        self.assertIn(
+            "label renpad_root_after_4:\n"
+            "    renpad_char_mayak \"Конец основной истории.\"",
+            text,
+        )
         self._assert_script_is_consistent(text)
 
     def test_protagonist_dynamic_name_and_name_prompt(self) -> None:
@@ -458,14 +515,14 @@ class RpyExportTestCase(unittest.TestCase):
         text = build_rpy(self.store)
         self.assertIn('default renpad_player_name = "ГГ"', text)
         self.assertIn(
-            'define hero = Character("[renpad_player_name]", who_color="#A63E56")', text
+            'define renpad_char_hero = Character("[renpad_player_name]", who_color="#A63E56")', text
         )
         self.assertIn(
             '$ renpad_player_name = renpy.input("Введите имя", default="ГГ", '
             'length=24, exclude="[]{}").strip() or "ГГ"',
             text,
         )
-        self.assertIn('    hero "Привет, я герой."', text)
+        self.assertIn('    renpad_char_hero "Привет, я герой."', text)
         self.assertLess(text.index('"Как тебя зовут?"'), text.index("renpy.input"))
         self.assertLess(text.index("renpy.input"), text.index('hero "Привет, я герой."'))
         self._assert_script_is_consistent(text)
@@ -498,8 +555,14 @@ class RpyExportTestCase(unittest.TestCase):
         self.store.add_message(cafe.id, yuki.id, "Кафе!")
         self.store.add_message(home.id, kit.id, "Домой!")
         text = build_rpy(self.store)
-        effect = "$ renpad_trust_yuki = min(7, renpad_trust_yuki + 1)"
+        effect = (
+            "$ renpad_trust_yuki = min(renpad_trust_yuki_max, "
+            "renpad_trust_yuki + 1)"
+        )
         self.assertIn(effect, text)
+        self.assertNotIn("min(7,", text)
+        self.assertTrue(story_uses_relationships(self.store))
+        self.assertEqual(unreachable_messages(self.store), [])
         self.assertIn(
             "# Варианты, закрытые отношениями, остаются видимыми, но отключёнными.",
             text,
@@ -559,6 +622,176 @@ class RpyExportTestCase(unittest.TestCase):
         self.assertNotIn("not ((", text)
         self._assert_script_is_consistent(text)
 
+    def test_unreachable_warning_follows_story_branch_endings(self) -> None:
+        anchor = self.store.add_message(ROOT_BRANCH_ID, self.iskra.id, "Выбор.")
+        tail = self.store.add_message(ROOT_BRANCH_ID, self.mayak.id, "Продолжение.")
+        first = self.store.create_branch(
+            anchor.id, "Первая", "#3F7C85", kind=BRANCH_STORY, ending=BRANCH_END
+        )
+        second = self.store.create_branch(
+            anchor.id, "Вторая", "#B44F70", kind=BRANCH_STORY, ending=BRANCH_END
+        )
+        self.store.add_message(first.id, self.iskra.id, "Первая реплика.")
+        self.store.add_message(second.id, self.mayak.id, "Вторая реплика.")
+
+        self.assertEqual(
+            [message.id for message in unreachable_messages(self.store)],
+            [tail.id],
+        )
+        text = build_rpy(self.store)
+        self.assertIn("label renpad_root_after_1:", text)
+        self.assertNotIn("jump renpad_root_after_1", text)
+
+        self.store.update_branch(first.id, ending=BRANCH_JOIN)
+        self.assertEqual(unreachable_messages(self.store), [])
+        self.assertIn("jump renpad_root_after_1", build_rpy(self.store))
+
+    def test_conditional_fallback_keeps_parent_tail_reachable(self) -> None:
+        yuki = self.store.create_character(
+            "Юки", "yuki", "#B95474", "leaf", kind=CHARACTER_STORY, max_trust=7
+        )
+        anchor = self.store.add_message(ROOT_BRANCH_ID, self.iskra.id, "Выбор.")
+        tail = self.store.add_message(ROOT_BRANCH_ID, self.mayak.id, "Продолжение.")
+        first = self.store.create_branch(
+            anchor.id,
+            "Первая",
+            "#3F7C85",
+            kind=BRANCH_STORY,
+            ending=BRANCH_END,
+            conditions={yuki.id: 2},
+        )
+        second = self.store.create_branch(
+            anchor.id,
+            "Вторая",
+            "#B44F70",
+            kind=BRANCH_STORY,
+            ending=BRANCH_END,
+            conditions={yuki.id: 3},
+        )
+        self.store.add_message(first.id, self.iskra.id, "Первая реплика.")
+        self.store.add_message(second.id, self.mayak.id, "Вторая реплика.")
+        self.assertEqual(unreachable_messages(self.store), [])
+
+        self.store.update_branch(first.id, conditions={})
+        self.assertEqual(
+            [message.id for message in unreachable_messages(self.store)],
+            [tail.id],
+        )
+        self.store.update_branch(first.id, ending=BRANCH_JOIN)
+        self.assertEqual(unreachable_messages(self.store), [])
+
+    def test_return_to_choice_scene_keeps_parent_tail_reachable(self) -> None:
+        anchor = self.store.add_message(ROOT_BRANCH_ID, self.iskra.id, "Выбор.")
+        self.store.add_message(ROOT_BRANCH_ID, self.mayak.id, "Продолжение.")
+        scene = self.store.create_branch(
+            anchor.id,
+            "Сцена",
+            "#3F7C85",
+            kind=BRANCH_OPTIONAL,
+            ending=BRANCH_CHOICE,
+        )
+        self.store.add_message(scene.id, self.iskra.id, "Сцена.")
+        self.assertEqual(unreachable_messages(self.store), [])
+        self.assertIn('        "Продолжить":', build_rpy(self.store))
+
+    def test_condition_limit_issues_group_requirements_above_character_maximum(self) -> None:
+        yuki = self.store.create_character(
+            "Юки", "yuki", "#B95474", "leaf", kind=CHARACTER_STORY, max_trust=3
+        )
+        kit = self.store.create_character(
+            "Кит", "kit", "#A63E56", "spark", kind=CHARACTER_STORY, max_trust=2
+        )
+        anchor = self.store.add_message(ROOT_BRANCH_ID, self.iskra.id, "Выбор.")
+        first = self.store.create_branch(
+            anchor.id,
+            "Первая",
+            "#3F7C85",
+            conditions={yuki.id: 4, kit.id: 2},
+        )
+        second = self.store.create_branch(
+            anchor.id,
+            "Вторая",
+            "#B44F70",
+            conditions={yuki.id: 5, kit.id: 3},
+        )
+        self.assertEqual(
+            [
+                (
+                    requirement_branch.id,
+                    minimum,
+                )
+                for requirement_branch, minimum in condition_requirements_for_character(
+                    self.store, yuki.id
+                )
+            ],
+            [(first.id, 4), (second.id, 5)],
+        )
+        issues = {
+            issue.character.id: (
+                issue.character.max_trust,
+                [
+                    (branch.id, minimum)
+                    for branch, minimum in issue.requirements
+                ],
+            )
+            for issue in condition_limit_issues(self.store)
+        }
+        self.assertEqual(issues[yuki.id], (3, [(first.id, 4), (second.id, 5)]))
+        self.assertEqual(issues[kit.id], (2, [(second.id, 3)]))
+
+        self.store.update_character(
+            yuki.id,
+            yuki.name,
+            yuki.role,
+            yuki.color,
+            yuki.glyph,
+            kind=CHARACTER_STORY,
+            max_trust=5,
+        )
+        issues = {
+            issue.character.id: issue for issue in condition_limit_issues(self.store)
+        }
+        self.assertNotIn(yuki.id, issues)
+        self.assertIn(kit.id, issues)
+
+    def test_nested_dead_end_inside_a_joining_branch_is_reported(self) -> None:
+        anchor = self.store.add_message(ROOT_BRANCH_ID, self.iskra.id, "Выбор.")
+        root_tail = self.store.add_message(ROOT_BRANCH_ID, self.mayak.id, "Продолжение.")
+        outer = self.store.create_branch(
+            anchor.id, "Внешняя", "#3F7C85", kind=BRANCH_STORY, ending=BRANCH_JOIN
+        )
+        inner_anchor = self.store.add_message(
+            outer.id, self.iskra.id, "Вложенный выбор."
+        )
+        outer_tail = self.store.add_message(outer.id, self.mayak.id, "Хвост внешней.")
+        inner = self.store.create_branch(
+            inner_anchor.id,
+            "Вложенная",
+            "#B44F70",
+            kind=BRANCH_STORY,
+            ending=BRANCH_END,
+        )
+        self.store.add_message(inner.id, self.iskra.id, "Вложенная реплика.")
+
+        self.assertEqual(
+            {message.id for message in unreachable_messages(self.store)},
+            {root_tail.id, outer_tail.id},
+        )
+        grouped = unreachable_by_branch(self.store)
+        self.assertEqual(
+            [
+                (issue.branch.id, [message.id for message in issue.messages])
+                for issue in grouped
+            ],
+            [
+                (ROOT_BRANCH_ID, [root_tail.id]),
+                (outer.id, [outer_tail.id]),
+            ],
+        )
+        self.store.update_branch(inner.id, ending=BRANCH_JOIN)
+        self.assertEqual(unreachable_messages(self.store), [])
+        self.assertIn("jump renpad_root_after_1", build_rpy(self.store))
+
     def test_relationships_file_contains_only_story_character_variables(self) -> None:
         self.store.create_character(
             "ГГ", "hero", "#A63E56", "spark", kind=CHARACTER_PROTAGONIST
@@ -595,10 +828,10 @@ class RpyExportTestCase(unittest.TestCase):
         replacement = self.store.create_character("Новая Искра", "iskra", "#7A5EA8", "star")
         self.store.add_message(ROOT_BRANCH_ID, replacement.id, "Новое сообщение.")
         text = build_rpy(self.store)
-        self.assertIn('define iskra = Character("Новая Искра", who_color="#7A5EA8")', text)
-        self.assertIn('define iskra_2 = Character("Искра", who_color="#CC6447")', text)
-        self.assertIn('    iskra_2 "Старое сообщение."', text)
-        self.assertIn('    iskra "Новое сообщение."', text)
+        self.assertIn('define renpad_char_iskra = Character("Новая Искра", who_color="#7A5EA8")', text)
+        self.assertIn('define renpad_char_iskra_2 = Character("Искра", who_color="#CC6447")', text)
+        self.assertIn('    renpad_char_iskra_2 "Старое сообщение."', text)
+        self.assertIn('    renpad_char_iskra "Новое сообщение."', text)
         self.assertLess(text.index("Старое сообщение."), text.index("Новое сообщение."))
         self._assert_script_is_consistent(text)
         result = write_rpy(self.store, self.data_dir / "story.rpy")
@@ -609,9 +842,9 @@ class RpyExportTestCase(unittest.TestCase):
         self.store.add_message(ROOT_BRANCH_ID, self.iskra.id, "Осталось после удаления.")
         self.store.delete_character(self.iskra.id)
         text = build_rpy(self.store)
-        self.assertIn('define iskra = Character("Искра", who_color="#CC6447")', text)
-        self.assertEqual(text.count("define iskra "), 1)
-        self.assertIn('    iskra "Осталось после удаления."', text)
+        self.assertIn('define renpad_char_iskra = Character("Искра", who_color="#CC6447")', text)
+        self.assertEqual(text.count("define renpad_char_iskra "), 1)
+        self.assertIn('    renpad_char_iskra "Осталось после удаления."', text)
         self._assert_script_is_consistent(text)
 
     def test_legacy_cyrillic_role_loads_but_blocks_export(self) -> None:
@@ -633,7 +866,7 @@ class RpyExportTestCase(unittest.TestCase):
     def test_duplicate_or_reserved_roles_are_reported_and_store_rejects_new_ones(self) -> None:
         self.mayak.role = "ISKRA"
         issues = validate_export(self.store)
-        self.assertTrue(any("уже занято" in issue for issue in issues))
+        self.assertTrue(any("уже используется" in issue for issue in issues))
         with self.assertRaises(RpyExportError):
             build_rpy(self.store)
         self.mayak.role = "mayak"
